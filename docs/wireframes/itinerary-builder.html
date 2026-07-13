@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Itinerary Builder — UI Wireframe</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --paper-0: #F4F6F5;
+    --paper-1: #FFFFFF;
+    --paper-2: #ECF0EE;
+    --ink-900: #131C1A;
+    --ink-600: #4B5A57;
+    --ink-400: #7C8985;
+    --line: #DCE3E0;
+    --line-strong: #C4CDC9;
+    --brand: #145C52;
+    --brand-ink: #0E4A42;
+    --brand-2: #E2762B;
+    --brand-2-ink: #B85E1E;
+    --focus: #1E7CD6;
+
+    --type-travel: #3B6FD1;
+    --type-meal: #C98A1B;
+    --type-attraction: #7A4FC4;
+    --type-accommodation: #2F8F5B;
+    --type-shopping: #C24B7C;
+    --type-entertainment: #5B5BD6;
+    --type-activity: #1B8C82;
+    --type-note: #7C8985;
+
+    --shadow-sm: 0 1px 2px rgba(19, 28, 26, 0.06), 0 1px 1px rgba(19, 28, 26, 0.04);
+    --shadow-md: 0 8px 24px rgba(19, 28, 26, 0.12), 0 2px 6px rgba(19, 28, 26, 0.08);
+
+    --font-ui: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "Cascadia Code", "SF Mono", "Consolas", "Liberation Mono", monospace;
+  }
+
+  :root[data-theme="dark"] {
+    --paper-0: #0E1614;
+    --paper-1: #16211F;
+    --paper-2: #1C2926;
+    --ink-900: #EAF2EF;
+    --ink-600: #A6B6B1;
+    --ink-400: #79897F;
+    --line: #253531;
+    --line-strong: #33473F;
+    --brand: #4FBFAE;
+    --brand-ink: #6FD1C2;
+    --brand-2: #F0975A;
+    --brand-2-ink: #F4AE7C;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper-0: #0E1614;
+      --paper-1: #16211F;
+      --paper-2: #1C2926;
+      --ink-900: #EAF2EF;
+      --ink-600: #A6B6B1;
+      --ink-400: #79897F;
+      --line: #253531;
+      --line-strong: #33473F;
+      --brand: #4FBFAE;
+      --brand-ink: #6FD1C2;
+      --brand-2: #F0975A;
+      --brand-2-ink: #F4AE7C;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper-2);
+    color: var(--ink-900);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    padding: clamp(12px, 3vw, 32px);
+  }
+
+  .page-head {
+    max-width: 1400px;
+    margin: 0 auto 16px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .page-head h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-600);
+    margin: 0;
+  }
+  .page-head .tag {
+    font-size: 12px;
+    color: var(--ink-400);
+    font-family: var(--font-mono);
+  }
+
+  .frame {
+    max-width: 1400px;
+    margin: 0 auto;
+    background: var(--paper-1);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+  }
+
+  /* ---- App chrome ---- */
+  .app-shell {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    min-height: 640px;
+  }
+
+  .rail {
+    background: var(--brand-ink);
+    background: linear-gradient(180deg, var(--brand-ink), var(--brand));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    padding: 18px 0;
+  }
+  .rail-mark {
+    width: 30px; height: 30px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.16);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 15px;
+  }
+  .rail-icon {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,0.62);
+    font-size: 15px;
+  }
+  .rail-icon.active { background: rgba(255,255,255,0.18); color: #fff; }
+
+  .main { display: flex; flex-direction: column; min-width: 0; }
+
+  .topbar {
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .trip-id {
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .trip-id .crumb { font-size: 12px; color: var(--ink-400); }
+  .trip-id h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .trip-id .meta { font-size: 12.5px; color: var(--ink-600); font-family: var(--font-mono); }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em;
+    padding: 3px 9px 3px 7px; border-radius: 999px;
+    background: color-mix(in srgb, var(--brand-2) 16%, transparent);
+    color: var(--brand-2-ink);
+    text-transform: uppercase;
+  }
+  .status-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .toolbar {
+    padding: 12px 22px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-0);
+  }
+  .view-toggle {
+    display: inline-flex; padding: 3px; background: var(--paper-2);
+    border: 1px solid var(--line); border-radius: 9px;
+  }
+  .view-toggle button {
+    font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-600);
+    border: none; background: transparent; padding: 6px 14px; border-radius: 7px;
+    cursor: pointer;
+  }
+  .view-toggle button.active { background: var(--paper-1); color: var(--ink-900); box-shadow: var(--shadow-sm); }
+
+  .btn {
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    border-radius: 8px; padding: 8px 14px; border: 1px solid transparent;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-primary { background: var(--brand-2); color: #fff; }
+  .btn-primary:hover { background: var(--brand-2-ink); }
+  .btn-ghost { background: var(--paper-1); border-color: var(--line-strong); color: var(--ink-900); }
+  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .legend {
+    display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-600);
+    padding: 10px 22px; border-bottom: 1px solid var(--line);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+  /* ---- Board ---- */
+  .board-wrap { overflow-x: auto; flex: 1; background: var(--paper-0); }
+  .board {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 240px;
+    gap: 14px;
+    padding: 16px 22px 22px;
+    min-width: max-content;
+  }
+
+  .day-col { display: flex; flex-direction: column; gap: 10px; }
+  .day-head {
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 8px 10px; border-radius: 8px;
+    background: var(--paper-1); border: 1px solid var(--line);
+  }
+  .day-head .n { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-400); text-transform: uppercase; }
+  .day-head .d { font-size: 13.5px; font-weight: 700; }
+  .day-head .cost { font-size: 11px; color: var(--ink-600); font-family: var(--font-mono); }
+
+  .cards { display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .cards::before {
+    content: ""; position: absolute; left: 34px; top: 4px; bottom: 4px; width: 1px;
+    background: var(--line-strong);
+  }
+
+  .card {
+    display: grid; grid-template-columns: 30px 1fr;
+    gap: 8px; cursor: grab; text-align: left;
+    background: var(--paper-1); border: 1px solid var(--line);
+    border-radius: 9px; padding: 8px 10px 8px 0;
+    font: inherit; color: inherit;
+    box-shadow: var(--shadow-sm);
+    position: relative;
+  }
+  .card:hover { border-color: var(--line-strong); transform: translateY(-1px); box-shadow: var(--shadow-md); }
+  .card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .card.selected { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+  .card .time { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-400); padding-top: 2px; text-align: right; font-variant-numeric: tabular-nums; }
+  .card .stripe { position: absolute; left: 30px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; }
+  .card .body { padding-left: 8px; min-width: 0; }
+  .card .title { font-size: 12.5px; font-weight: 600; line-height: 1.25; margin: 0 0 3px; }
+  .card .sub { font-size: 11px; color: var(--ink-600); display: flex; align-items: center; gap: 5px; }
+  .card .type-tag {
+    display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em;
+    text-transform: uppercase; padding: 1px 6px; border-radius: 999px; margin-top: 4px;
+  }
+
+  .add-slot {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; color: var(--ink-400);
+    border: 1px dashed var(--line-strong); border-radius: 9px;
+    padding: 8px 10px; cursor: pointer; background: transparent;
+    font-family: var(--font-ui);
+  }
+  .add-slot:hover { color: var(--brand); border-color: var(--brand); }
+
+  /* type color mapping */
+  .t-travel { color: var(--type-travel); } .stripe.t-travel, .type-tag.t-travel { background: var(--type-travel); }
+  .t-meal { color: var(--type-meal); } .stripe.t-meal, .type-tag.t-meal { background: var(--type-meal); }
+  .t-attraction { color: var(--type-attraction); } .stripe.t-attraction, .type-tag.t-attraction { background: var(--type-attraction); }
+  .t-accommodation { color: var(--type-accommodation); } .stripe.t-accommodation, .type-tag.t-accommodation { background: var(--type-accommodation); }
+  .t-shopping { color: var(--type-shopping); } .stripe.t-shopping, .type-tag.t-shopping { background: var(--type-shopping); }
+  .t-entertainment { color: var(--type-entertainment); } .stripe.t-entertainment, .type-tag.t-entertainment { background: var(--type-entertainment); }
+  .t-activity { color: var(--type-activity); } .stripe.t-activity, .type-tag.t-activity { background: var(--type-activity); }
+  .t-note { color: var(--type-note); } .stripe.t-note, .type-tag.t-note { background: var(--type-note); }
+  .type-tag { color: #fff !important; }
+
+  /* ---- Drawer ---- */
+  .layout-with-drawer { display: grid; grid-template-columns: 1fr; }
+  .drawer {
+    border-top: 1px solid var(--line);
+    background: var(--paper-1);
+    padding: 16px 22px 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px 22px;
+  }
+  .drawer-head {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 2px;
+  }
+  .drawer-head h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
+  .drawer-head .close { font-size: 12px; color: var(--ink-400); cursor: pointer; background: none; border: none; font-family: inherit; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-400); }
+  .field .val { font-size: 13px; }
+  .field .val.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .field .link { color: var(--brand); text-decoration: none; font-size: 13px; }
+  .field .link:hover { text-decoration: underline; }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card { transition: none; }
+  }
+
+  footer.note {
+    max-width: 1400px; margin: 14px auto 0; font-size: 12px; color: var(--ink-400);
+    display: flex; gap: 8px; align-items: center;
+  }
+  footer.note kbd {
+    font-family: var(--font-mono); font-size: 11px; background: var(--paper-1);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px;
+  }
+</style>
+</head>
+<body>
+
+  <div class="page-head">
+    <h1>ITINERARY BUILDER — WIREFRAME</h1>
+    <span class="tag">trip: bali-group-2026 · view: timeline</span>
+  </div>
+
+  <div class="frame">
+    <div class="app-shell">
+      <nav class="rail" aria-label="Primary">
+        <div class="rail-mark" aria-hidden="true">✦</div>
+        <div class="rail-icon" title="Trips">▤</div>
+        <div class="rail-icon active" title="Itinerary">☰</div>
+        <div class="rail-icon" title="Budget">$</div>
+        <div class="rail-icon" title="Participants">◍</div>
+        <div class="rail-icon" title="Map">◎</div>
+      </nav>
+
+      <div class="main">
+        <div class="topbar">
+          <div class="trip-id">
+            <span class="crumb">Trips / Bali Group Trip</span>
+            <h2>Itinerary — Bali Group Trip <span class="status-pill">Planning</span></h2>
+            <span class="meta">Aug 01–05, 2026 · Bali, Indonesia · 24 participants</span>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-ghost">⇩ Export PDF</button>
+            <button class="btn btn-primary">＋ Add Activity</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="view-toggle" role="tablist" aria-label="Itinerary view">
+            <button class="active" role="tab" aria-selected="true">Timeline</button>
+            <button role="tab" aria-selected="false">Calendar</button>
+          </div>
+          <div style="font-size:12.5px; color:var(--ink-600); display:flex; gap:16px;">
+            <span>Estimated <strong style="color:var(--ink-900); font-family:var(--font-mono);">$46,200</strong></span>
+            <span>Actual <strong style="color:var(--ink-900); font-family:var(--font-mono);">$21,050</strong></span>
+          </div>
+        </div>
+
+        <div class="legend">
+          <span><i class="t-travel" style="background:var(--type-travel)"></i>Travel</span>
+          <span><i style="background:var(--type-meal)"></i>Meal</span>
+          <span><i style="background:var(--type-attraction)"></i>Attraction</span>
+          <span><i style="background:var(--type-accommodation)"></i>Accommodation</span>
+          <span><i style="background:var(--type-activity)"></i>Activity</span>
+          <span><i style="background:var(--type-shopping)"></i>Shopping</span>
+          <span><i style="background:var(--type-entertainment)"></i>Entertainment</span>
+          <span><i style="background:var(--type-note)"></i>Note</span>
+        </div>
+
+        <div class="board-wrap">
+          <div class="board" id="board"></div>
+        </div>
+
+        <div class="drawer" id="drawer"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="note">Click a card to preview its detail fields in the drawer below <span aria-hidden="true">·</span> drag handle indicates reorder-in-place in the real builder <kbd>⠿</kbd></footer>
+
+<script>
+  const DATA = [
+    { n: "Day 1", d: "Aug 1 · Fri", cost: "$1,180", items: [
+      { t: "09:00", title: "Meet at MRT Station", type: "travel", loc: "MRT Central", est: "$0", act: "$0", status: "Confirmed", notes: "Bring luggage tags" },
+      { t: "09:30", title: "Travel to Ubud", type: "travel", loc: "Ubud, Bali", est: "$420", act: "—", status: "Planned", notes: "Chartered van ×2" },
+      { t: "12:30", title: "Lunch — Warung Sari", type: "meal", loc: "Warung Sari, Ubud", est: "$180", act: "$165", status: "Completed", notes: "Vegetarian options confirmed" },
+      { t: "14:30", title: "Go Kart Activity", type: "activity", loc: "Bali Go Kart Arena", est: "$600", act: "$650", status: "Confirmed", notes: "Group of 24, 2 sessions" },
+      { t: "16:45", title: "Check In — Ubud Resort", type: "accommodation", loc: "Ubud Resort & Spa", est: "$0", act: "—", status: "Planned", notes: "12 twin rooms held" },
+      { t: "18:45", title: "Seafood Dinner", type: "meal", loc: "Jimbaran Bay", est: "$720", act: "—", status: "Planned", notes: "Beachfront table booked" },
+    ]},
+    { n: "Day 2", d: "Aug 2 · Sat", cost: "$940", items: [
+      { t: "08:00", title: "Breakfast at Resort", type: "meal", loc: "Ubud Resort & Spa", est: "$0", act: "—", status: "Planned", notes: "Included in stay" },
+      { t: "10:00", title: "Tegallalang Rice Terrace", type: "attraction", loc: "Tegallalang", est: "$240", act: "—", status: "Planned", notes: "Entry + guide fee" },
+      { t: "13:00", title: "Lunch — Terrace Cafe", type: "meal", loc: "Tegallalang", est: "$210", act: "—", status: "Planned", notes: "" },
+      { t: "15:30", title: "Beach Activities", type: "activity", loc: "Nusa Dua Beach", est: "$490", act: "—", status: "Planned", notes: "Jetski + banana boat" },
+    ]},
+    { n: "Day 3", d: "Aug 3 · Sun", cost: "$860", items: [
+      { t: "08:00", title: "Breakfast at Resort", type: "meal", loc: "Ubud Resort & Spa", est: "$0", act: "—", status: "Planned", notes: "" },
+      { t: "09:30", title: "Water Sports Package", type: "activity", loc: "Tanjung Benoa", est: "$560", act: "—", status: "Confirmed", notes: "Parasailing + diving" },
+      { t: "12:30", title: "Lunch — Beach Grill", type: "meal", loc: "Tanjung Benoa", est: "$200", act: "—", status: "Planned", notes: "" },
+      { t: "19:00", title: "Free Evening / Notes", type: "note", loc: "—", est: "$0", act: "—", status: "Planned", notes: "Group split into 3 sub-groups" },
+    ]},
+    { n: "Day 4", d: "Aug 4 · Mon", cost: "$1,050", items: [
+      { t: "09:00", title: "Breakfast at Resort", type: "meal", loc: "Ubud Resort & Spa", est: "$0", act: "—", status: "Planned", notes: "" },
+      { t: "10:00", title: "Free / Shopping — Seminyak", type: "shopping", loc: "Seminyak Village", est: "$0", act: "—", status: "Planned", notes: "Personal spend, not pooled" },
+      { t: "19:00", title: "Farewell Dinner", type: "meal", loc: "Rock Bar Bali", est: "$1,050", act: "—", status: "Planned", notes: "Sunset table for 24" },
+      { t: "21:30", title: "Live Music Night", type: "entertainment", loc: "Rock Bar Bali", est: "$0", act: "—", status: "Planned", notes: "Included with venue" },
+    ]},
+    { n: "Day 5", d: "Aug 5 · Tue", cost: "$540", items: [
+      { t: "08:00", title: "Checkout", type: "note", loc: "Ubud Resort & Spa", est: "$0", act: "—", status: "Planned", notes: "Rooms released by 11am" },
+      { t: "11:00", title: "Farewell Lunch", type: "meal", loc: "Denpasar", est: "$260", act: "—", status: "Planned", notes: "" },
+      { t: "14:00", title: "Return Trip to Airport", type: "travel", loc: "Ngurah Rai Intl.", est: "$280", act: "—", status: "Planned", notes: "Chartered van ×2, depart 14:00 sharp" },
+    ]},
+  ];
+
+  const TYPE_LABEL = {
+    travel: "Travel", meal: "Meal", attraction: "Attraction", accommodation: "Accommodation",
+    activity: "Activity", shopping: "Shopping", entertainment: "Entertainment", note: "Note",
+  };
+
+  const board = document.getElementById("board");
+  const drawer = document.getElementById("drawer");
+
+  function renderBoard() {
+    board.innerHTML = "";
+    DATA.forEach((day, dayIdx) => {
+      const col = document.createElement("div");
+      col.className = "day-col";
+      col.innerHTML = `
+        <div class="day-head">
+          <span class="n">${day.n}</span>
+          <span class="d">${day.d}</span>
+          <span class="cost">est. ${day.cost}</span>
+        </div>
+        <div class="cards"></div>
+        <button class="add-slot" type="button">＋ Add activity</button>
+      `;
+      const cardsEl = col.querySelector(".cards");
+      day.items.forEach((item, itemIdx) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "card";
+        card.setAttribute("data-day", dayIdx);
+        card.setAttribute("data-item", itemIdx);
+        card.innerHTML = `
+          <span class="time">${item.t}</span>
+          <span class="stripe t-${item.type}"></span>
+          <span class="body">
+            <p class="title">${item.title}</p>
+            <span class="sub">${item.loc}</span>
+            <span class="type-tag t-${item.type}">${TYPE_LABEL[item.type]}</span>
+          </span>
+        `;
+        card.addEventListener("click", () => selectCard(dayIdx, itemIdx));
+        cardsEl.appendChild(card);
+      });
+      board.appendChild(col);
+    });
+  }
+
+  function selectCard(dayIdx, itemIdx) {
+    document.querySelectorAll(".card").forEach((c) => c.classList.remove("selected"));
+    const card = document.querySelector(`.card[data-day="${dayIdx}"][data-item="${itemIdx}"]`);
+    if (card) card.classList.add("selected");
+    const item = DATA[dayIdx].items[itemIdx];
+    drawer.innerHTML = `
+      <div class="drawer-head">
+        <h3>${item.title}</h3>
+        <button class="close" type="button" onclick="document.getElementById('drawer').innerHTML=''; document.querySelectorAll('.card').forEach(c=>c.classList.remove('selected'));">Close ✕</button>
+      </div>
+      <div class="field"><label>Type</label><span class="val"><span class="type-tag t-${item.type}">${TYPE_LABEL[item.type]}</span></span></div>
+      <div class="field"><label>Status</label><span class="val">${item.status}</span></div>
+      <div class="field"><label>Start</label><span class="val mono">${DATA[dayIdx].d}, ${item.t}</span></div>
+      <div class="field"><label>Location</label><span class="val">${item.loc}</span></div>
+      <div class="field"><label>Google Maps</label><a class="link" href="#" onclick="return false;">Open map ↗</a></div>
+      <div class="field"><label>Estimated cost</label><span class="val mono">${item.est}</span></div>
+      <div class="field"><label>Actual cost</label><span class="val mono">${item.act}</span></div>
+      <div class="field" style="grid-column: 1 / -1;"><label>Notes</label><span class="val">${item.notes || "—"}</span></div>
+    `;
+  }
+
+  renderBoard();
+  selectCard(0, 3);
+</script>
+</body>
+</html>

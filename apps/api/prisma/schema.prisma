@@ -1,0 +1,543 @@
+// Tourism Planning System — Prisma schema (PostgreSQL)
+// All monetary amounts are stored as integers in minor units (e.g. cents)
+// to avoid floating-point rounding errors. Pair every *Minor field with a
+// currency code (ISO 4217) stored alongside it.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  SUPER_ADMIN
+  AGENCY_ADMIN
+  TRIP_ORGANIZER
+  PARTICIPANT
+}
+
+enum AuthProvider {
+  PASSWORD
+  GOOGLE
+  FACEBOOK
+}
+
+enum TripStatus {
+  DRAFT
+  PLANNING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TripCollaboratorRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum ItineraryItemType {
+  TRAVEL
+  MEAL
+  ACTIVITY
+  ACCOMMODATION
+  ATTRACTION
+  SHOPPING
+  ENTERTAINMENT
+  NOTE
+  CUSTOM
+}
+
+enum ItineraryItemStatus {
+  PLANNED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  SKIPPED
+}
+
+enum BudgetCategory {
+  ACCOMMODATION
+  TRANSPORTATION
+  MEALS
+  ATTRACTIONS
+  MISCELLANEOUS
+}
+
+enum TransportMode {
+  FLIGHT
+  TRAIN
+  BUS
+  FERRY
+  RENTAL_CAR
+  PRIVATE_VEHICLE
+  OTHER
+}
+
+enum AccommodationType {
+  HOTEL
+  AIRBNB
+  HOMESTAY
+  HOSTEL
+  RESORT
+  OTHER
+}
+
+enum ParticipantStatus {
+  INVITED
+  CONFIRMED
+  DECLINED
+  WAITLISTED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+}
+
+enum DocumentType {
+  ITINERARY_PDF
+  PARTICIPANT_LIST
+  BUDGET_REPORT
+  TRIP_SUMMARY
+}
+
+enum AiSuggestionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum NotificationType {
+  TRIP_INVITE
+  ITINERARY_CHANGE
+  PAYMENT_REMINDER
+  DOCUMENT_READY
+  GENERAL
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// TENANCY & IDENTITY
+// ─────────────────────────────────────────────────────────────────────────
+
+model Agency {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  logoUrl   String?
+  billingEmail String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users User[]
+  trips Trip[]
+
+  @@map("agencies")
+}
+
+model User {
+  id            String       @id @default(uuid())
+  agencyId      String?
+  agency        Agency?      @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  role          UserRole     @default(TRIP_ORGANIZER)
+  email         String       @unique
+  passwordHash  String?
+  authProvider  AuthProvider @default(PASSWORD)
+  providerId    String?
+  firstName     String
+  lastName      String
+  phone         String?
+  avatarUrl     String?
+  emailVerifiedAt DateTime?
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  organizedTrips     Trip[]              @relation("TripOrganizer")
+  collaborations     TripCollaborator[]
+  participantRecords TripParticipant[]
+  refreshTokens      RefreshToken[]
+  notifications      Notification[]
+  aiSuggestionRequests AiSuggestionRequest[]
+  auditLogs          AuditLog[]
+
+  @@index([agencyId])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  family     String
+  userAgent  String?
+  ip         String?
+  revokedAt  DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([family])
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// TRIP
+// ─────────────────────────────────────────────────────────────────────────
+
+model Trip {
+  id                String     @id @default(uuid())
+  agencyId          String?
+  agency            Agency?    @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  organizerId       String
+  organizer         User       @relation("TripOrganizer", fields: [organizerId], references: [id])
+  name              String
+  destination       String
+  country            String
+  startDate         DateTime   @db.Date
+  endDate           DateTime   @db.Date
+  description       String?
+  coverImageUrl     String?
+  maxParticipants   Int?
+  status            TripStatus @default(DRAFT)
+  baseCurrency      String     @default("USD") // ISO 4217
+  totalBudgetMinor  BigInt?
+  isPublic          Boolean    @default(false) // enables public share link
+  shareToken        String?    @unique
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  collaborators     TripCollaborator[]
+  participants      TripParticipant[]
+  days              ItineraryDay[]
+  items             ItineraryItem[]
+  transportBookings TransportationBooking[]
+  accommodationBookings AccommodationBooking[]
+  vehicles          Vehicle[]
+  documents         Document[]
+  aiSuggestionRequests AiSuggestionRequest[]
+
+  @@index([agencyId])
+  @@index([organizerId])
+  @@map("trips")
+}
+
+model TripCollaborator {
+  id     String                @id @default(uuid())
+  tripId String
+  trip   Trip                  @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  userId String
+  user   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   TripCollaboratorRole  @default(EDITOR)
+  createdAt DateTime @default(now())
+
+  @@unique([tripId, userId])
+  @@map("trip_collaborators")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ITINERARY
+// ─────────────────────────────────────────────────────────────────────────
+
+model ItineraryDay {
+  id        String   @id @default(uuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  dayNumber Int
+  date      DateTime @db.Date
+  title     String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items ItineraryItem[]
+
+  @@unique([tripId, dayNumber])
+  @@map("itinerary_days")
+}
+
+model ItineraryItem {
+  id                String              @id @default(uuid())
+  tripId            String
+  trip              Trip                @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  dayId             String
+  day               ItineraryDay        @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  type              ItineraryItemType
+  budgetCategory    BudgetCategory      @default(MISCELLANEOUS)
+  title             String
+  description       String?
+  startDateTime     DateTime
+  endDateTime       DateTime
+  status            ItineraryItemStatus @default(PLANNED)
+  location          String?
+  latitude          Decimal?            @db.Decimal(9, 6)
+  longitude         Decimal?            @db.Decimal(9, 6)
+  googleMapsUrl     String?
+  estimatedCostMinor BigInt             @default(0)
+  actualCostMinor   BigInt?
+  currency          String              @default("USD")
+  colorTag          String?             // hex color for timeline UI
+  sortOrder         Int                 @default(0)
+  notes             String?
+  createdBy         String
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  transportBooking     TransportationBooking?
+  accommodationBooking AccommodationBooking?
+
+  @@index([tripId])
+  @@index([dayId])
+  @@map("itinerary_items")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// TRANSPORTATION
+// ─────────────────────────────────────────────────────────────────────────
+
+model TransportationBooking {
+  id                String        @id @default(uuid())
+  tripId            String
+  trip              Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  itineraryItemId   String?       @unique
+  itineraryItem     ItineraryItem? @relation(fields: [itineraryItemId], references: [id], onDelete: SetNull)
+  mode              TransportMode
+  provider          String?
+  bookingReference  String?
+  pickupLocation    String
+  dropoffLocation   String
+  departureDateTime DateTime
+  arrivalDateTime   DateTime
+  costMinor         BigInt        @default(0)
+  currency          String        @default("USD")
+  vehicleId         String?
+  vehicle           Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  notes             String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([tripId])
+  @@map("transportation_bookings")
+}
+
+model Vehicle {
+  id           String   @id @default(uuid())
+  tripId       String
+  trip         Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  type         String   // e.g. "Van", "Coach", "Sedan"
+  plateNumber  String?
+  capacity     Int
+  driverParticipantId String?
+  driverParticipant   TripParticipant? @relation("VehicleDriver", fields: [driverParticipantId], references: [id], onDelete: SetNull)
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  bookings          TransportationBooking[]
+  assignedRiders    VehicleAssignment[]
+
+  @@index([tripId])
+  @@map("vehicles")
+}
+
+model VehicleAssignment {
+  id            String          @id @default(uuid())
+  vehicleId     String
+  vehicle       Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   TripParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  seatNumber    String?
+  createdAt     DateTime        @default(now())
+
+  @@unique([vehicleId, participantId])
+  @@map("vehicle_assignments")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ACCOMMODATION
+// ─────────────────────────────────────────────────────────────────────────
+
+model AccommodationBooking {
+  id               String            @id @default(uuid())
+  tripId           String
+  trip             Trip              @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  itineraryItemId  String?           @unique
+  itineraryItem    ItineraryItem?    @relation(fields: [itineraryItemId], references: [id], onDelete: SetNull)
+  name             String
+  type             AccommodationType
+  address          String?
+  googleMapsUrl    String?
+  checkInDate      DateTime          @db.Date
+  checkOutDate     DateTime          @db.Date
+  bookingReference String?
+  costMinor        BigInt            @default(0)
+  currency         String            @default("USD")
+  notes            String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  rooms Room[]
+
+  @@index([tripId])
+  @@map("accommodation_bookings")
+}
+
+model Room {
+  id                     String                @id @default(uuid())
+  accommodationBookingId String
+  accommodationBooking   AccommodationBooking  @relation(fields: [accommodationBookingId], references: [id], onDelete: Cascade)
+  label                  String                // e.g. "Room 101" or "Deluxe Twin A"
+  roomType               String?
+  capacity               Int                   @default(2)
+  createdAt              DateTime              @default(now())
+
+  assignments RoomAssignment[]
+
+  @@map("rooms")
+}
+
+model RoomAssignment {
+  id            String          @id @default(uuid())
+  roomId        String
+  room          Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   TripParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  createdAt     DateTime        @default(now())
+
+  @@unique([roomId, participantId])
+  @@map("room_assignments")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// PARTICIPANTS
+// ─────────────────────────────────────────────────────────────────────────
+
+model TripParticipant {
+  id                     String            @id @default(uuid())
+  tripId                 String
+  trip                   Trip              @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  userId                 String?           // null for guest participants without an account
+  user                   User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  guestName              String?
+  guestEmail             String?
+  guestPhone             String?
+  status                 ParticipantStatus @default(INVITED)
+  isGroupLeader          Boolean           @default(false)
+  isDriver               Boolean           @default(false)
+  driverLicenseNumber    String?
+  emergencyContactName   String?
+  emergencyContactPhone  String?
+  dietaryNotes           String?
+  amountOwedMinor        BigInt            @default(0)
+  amountPaidMinor        BigInt            @default(0)
+  invitedAt              DateTime          @default(now())
+  respondedAt            DateTime?
+  checkedInAt            DateTime?
+  checkedOutAt           DateTime?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  roomAssignments    RoomAssignment[]
+  vehicleAssignments VehicleAssignment[]
+  drivenVehicles     Vehicle[]           @relation("VehicleDriver")
+
+  @@index([tripId])
+  @@map("trip_participants")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// AI PLANNER
+// ─────────────────────────────────────────────────────────────────────────
+
+model AiSuggestionRequest {
+  id              String              @id @default(uuid())
+  tripId          String?
+  trip            Trip?               @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  requestedById   String
+  requestedBy     User                @relation(fields: [requestedById], references: [id])
+  destination     String
+  budgetMinor     BigInt
+  currency        String              @default("USD")
+  days            Int
+  interests       String[]
+  status          AiSuggestionStatus  @default(PENDING)
+  inputHash       String              // hash of normalized inputs, for cache lookup
+  resultJson      Json?
+  errorMessage    String?
+  createdAt       DateTime            @default(now())
+  completedAt     DateTime?
+
+  @@index([inputHash])
+  @@map("ai_suggestion_requests")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// DOCUMENTS
+// ─────────────────────────────────────────────────────────────────────────
+
+model Document {
+  id           String       @id @default(uuid())
+  tripId       String
+  trip         Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  type         DocumentType
+  fileUrl      String
+  generatedBy  String
+  createdAt    DateTime     @default(now())
+
+  @@index([tripId])
+  @@map("documents")
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// SUPPORTING / PLATFORM
+// ─────────────────────────────────────────────────────────────────────────
+
+model CurrencyRate {
+  id             String   @id @default(uuid())
+  baseCurrency   String
+  targetCurrency String
+  rate           Decimal  @db.Decimal(18, 8)
+  fetchedAt      DateTime @default(now())
+
+  @@unique([baseCurrency, targetCurrency])
+  @@map("currency_rates")
+}
+
+model Notification {
+  id        String            @id @default(uuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String?
+  payload   Json?
+  readAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  agencyId   String?
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String   // e.g. "trip.updated", "participant.invited"
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([agencyId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
