@@ -1,0 +1,461 @@
+-- JJ 旅游计划：在 Supabase → SQL Editor 里整段粘贴运行。
+-- 可以重复运行（已存在的表和数据会保留，函数和规则会更新）。
+--
+-- 谁能做什么（全部由下面的数据库规则 RLS 保证，网页上的 publishable key 公开也没关系）：
+--   * 没登录：什么都看不到。
+--   * 管理员（profiles.is_admin）：一切，包括设置分组、改动用户的分组、指定管理员。
+--   * 「管理」类分组（can_manage_plans）：创建/修改/删除所有旅游计划和行程，设置每个计划谁能看到、谁是领队。
+--   * 「领队」类分组（can_edit_assigned）：修改、添加被指定为领队的计划里的行程段。
+--   * 其他分组：只能查看被分享给自己（或自己所在分组）的计划；分组勾选了 can_comment 才能留言。
+--
+-- 计划可见范围（plan_access）：
+--   * 可以按分组设置「允许」或「禁止」，也可以按单个用户设置「允许」或「禁止」，两者可以同时使用。
+--   * 单个用户的设置优先于分组设置（例如：「用户」分组允许，但某个人禁止 → 这个人看不到）。
+--   * 同一层级里「禁止」优先于「允许」（一个人所在的两个分组，一个允许一个禁止 → 看不到）。
+--   * 管理员、「管理」类分组、该计划的领队永远能看到。
+
+-- ───────────────────────────── 表 ─────────────────────────────
+
+-- 每个账号一行，注册时自动创建（见最下面的触发器）。邮箱不放在这里，只有管理员/管理通过函数能看到。
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  display_name text not null default '' check (char_length(display_name) <= 60),
+  is_admin boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- 账户分组。权限是几个开关，可以自己加新的分组（例如「导游」「司机」「家属」「访客」）。
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique check (char_length(name) between 1 and 40),
+  description text not null default '' check (char_length(description) <= 200),
+  can_manage_plans boolean not null default false,   -- 「管理」：创建计划、修改所有计划、设置可见范围
+  can_edit_assigned boolean not null default false,  -- 「领队」：修改被指定为领队的计划里的行程
+  can_comment boolean not null default true,         -- 能在看得到的行程段里留言
+  is_default boolean not null default false,         -- 新注册的账号自动加入这个分组
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- 用户属于哪些分组（一个人可以在多个分组里，权限取并集）。
+create table if not exists public.user_groups (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  group_id uuid not null references public.groups (id) on delete cascade,
+  primary key (user_id, group_id)
+);
+create index if not exists user_groups_group_idx on public.user_groups (group_id);
+
+-- 旅游计划。
+create table if not exists public.plans (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(title) between 1 and 120),
+  destination text not null default '' check (char_length(destination) <= 120),
+  description text not null default '' check (char_length(description) <= 5000),
+  start_date date,
+  end_date date,
+  created_by uuid references public.profiles (id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint plans_dates check (start_date is null or end_date is null or end_date >= start_date)
+);
+
+-- 计划的可见范围：每行是「某个分组」或「某个用户」的「允许 / 禁止」。
+create table if not exists public.plan_access (
+  id uuid primary key default gen_random_uuid(),
+  plan_id uuid not null references public.plans (id) on delete cascade,
+  group_id uuid references public.groups (id) on delete cascade,
+  user_id uuid references public.profiles (id) on delete cascade,
+  effect text not null check (effect in ('allow', 'deny')),
+  constraint plan_access_one_target check (num_nonnulls(group_id, user_id) = 1)
+);
+create unique index if not exists plan_access_group_uq on public.plan_access (plan_id, group_id) where group_id is not null;
+create unique index if not exists plan_access_user_uq on public.plan_access (plan_id, user_id) where user_id is not null;
+
+-- 计划的领队（需要同时在「领队」类分组里才能修改行程）。
+create table if not exists public.plan_leaders (
+  plan_id uuid not null references public.plans (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  primary key (plan_id, user_id)
+);
+create index if not exists plan_leaders_user_idx on public.plan_leaders (user_id);
+
+-- 行程段：某一天的一段安排。
+create table if not exists public.segments (
+  id uuid primary key default gen_random_uuid(),
+  plan_id uuid not null references public.plans (id) on delete cascade,
+  day_date date,
+  start_time time,
+  end_time time,
+  title text not null check (char_length(title) between 1 and 120),
+  location text not null default '' check (char_length(location) <= 200),
+  details text not null default '' check (char_length(details) <= 5000),
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles (id) on delete set null default auth.uid()
+);
+create index if not exists segments_plan_idx on public.segments (plan_id, day_date, start_time, sort_order);
+
+-- 行程段里的留言 / 意见。
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  segment_id uuid not null references public.segments (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade default auth.uid(),
+  body text not null check (char_length(btrim(body)) between 1 and 2000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists comments_segment_idx on public.comments (segment_id, created_at);
+
+-- ─────────────────────────── 权限判断函数 ───────────────────────────
+-- security definer：可以读取网页访客读不到的表来做判断；search_path = '' 防止被替换。
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select p.is_admin from public.profiles p where p.id = auth.uid()), false);
+$$;
+
+create or replace function public.my_group_ids()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select ug.group_id from public.user_groups ug where ug.user_id = auth.uid();
+$$;
+
+create or replace function public.can_manage_plans()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.is_admin() or exists (
+    select 1 from public.user_groups ug join public.groups g on g.id = ug.group_id
+    where ug.user_id = auth.uid() and g.can_manage_plans);
+$$;
+
+create or replace function public.has_leader_role()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.user_groups ug join public.groups g on g.id = ug.group_id
+    where ug.user_id = auth.uid() and g.can_edit_assigned);
+$$;
+
+create or replace function public.has_comment_role()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.can_manage_plans() or exists (
+    select 1 from public.user_groups ug join public.groups g on g.id = ug.group_id
+    where ug.user_id = auth.uid() and g.can_comment);
+$$;
+
+create or replace function public.is_plan_leader(p uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.plan_leaders l where l.plan_id = p and l.user_id = auth.uid());
+$$;
+
+create or replace function public.can_view_plan(p uuid)
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  user_effect text;
+begin
+  if uid is null then return false; end if;
+  if public.can_manage_plans() or public.is_plan_leader(p) then return true; end if;
+  -- 单个用户的设置优先
+  select a.effect into user_effect from public.plan_access a where a.plan_id = p and a.user_id = uid;
+  if user_effect is not null then return user_effect = 'allow'; end if;
+  -- 然后看分组：有一个禁止就看不到
+  if exists (select 1 from public.plan_access a
+             where a.plan_id = p and a.effect = 'deny' and a.group_id in (select public.my_group_ids())) then
+    return false;
+  end if;
+  return exists (select 1 from public.plan_access a
+                 where a.plan_id = p and a.effect = 'allow' and a.group_id in (select public.my_group_ids()));
+end;
+$$;
+
+create or replace function public.can_edit_plan(p uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.can_manage_plans() or (public.is_plan_leader(p) and public.has_leader_role());
+$$;
+
+create or replace function public.can_comment_plan(p uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.can_view_plan(p) and (public.has_comment_role() or public.can_edit_plan(p));
+$$;
+
+create or replace function public.plan_of_segment(s uuid)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select plan_id from public.segments where id = s;
+$$;
+
+-- 网页用：我自己的权限
+create or replace function public.my_permissions()
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object(
+    'is_admin', public.is_admin(),
+    'can_manage_plans', public.can_manage_plans(),
+    'is_leader', public.has_leader_role(),
+    'can_comment', public.has_comment_role(),
+    -- 还没被分配分组（只在默认分组里或不在任何分组里）
+    'pending', not public.is_admin() and not exists (
+      select 1 from public.user_groups ug join public.groups g on g.id = ug.group_id
+      where ug.user_id = auth.uid() and not g.is_default),
+    'groups', coalesce((select json_agg(g.name order by g.sort_order, g.name)
+                        from public.groups g where g.id in (select public.my_group_ids())), '[]'::json));
+$$;
+
+-- 网页用：我对某个计划的权限
+create or replace function public.plan_permissions(p uuid)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object(
+    'can_view', public.can_view_plan(p),
+    'can_edit', public.can_view_plan(p) and public.can_edit_plan(p),
+    'can_manage', public.can_manage_plans(),
+    'can_comment', public.can_comment_plan(p));
+$$;
+
+-- ─────────────────────────── 管理用函数 ───────────────────────────
+
+-- 用户列表（含邮箱）。管理员和「管理」类分组可用（设置可见范围、指定领队时要挑人）。
+-- 先 drop：以前的版本返回的列不同时，create or replace 改不了返回类型。
+drop function if exists public.admin_list_users();
+create function public.admin_list_users()
+returns table (id uuid, email text, display_name text, is_admin boolean, created_at timestamptz,
+               last_sign_in_at timestamptz, group_ids uuid[])
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.can_manage_plans() then raise exception '没有权限' using errcode = '42501'; end if;
+  return query
+    select p.id, u.email::text, p.display_name, p.is_admin, p.created_at, u.last_sign_in_at,
+           coalesce(array_agg(ug.group_id) filter (where ug.group_id is not null), '{}')
+    from public.profiles p
+    join auth.users u on u.id = p.id
+    left join public.user_groups ug on ug.user_id = p.id
+    group by p.id, u.email, u.last_sign_in_at
+    order by p.created_at;
+end;
+$$;
+
+-- 改动一个用户的分组（整组替换）。只有管理员。
+create or replace function public.admin_set_user_groups(target uuid, new_group_ids uuid[])
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以改动用户分组' using errcode = '42501'; end if;
+  delete from public.user_groups where user_id = target and not (group_id = any (coalesce(new_group_ids, '{}')));
+  insert into public.user_groups (user_id, group_id)
+    select target, g from unnest(coalesce(new_group_ids, '{}')) g
+    on conflict do nothing;
+end;
+$$;
+
+-- 设置 / 取消管理员。不能取消最后一个管理员。
+create or replace function public.admin_set_admin(target uuid, make_admin boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以设置管理员' using errcode = '42501'; end if;
+  if not make_admin and (select count(*) from public.profiles where is_admin and id <> target) = 0 then
+    raise exception '至少要保留一个管理员';
+  end if;
+  update public.profiles set is_admin = make_admin where id = target;
+end;
+$$;
+
+-- 设置一个计划的可见范围和领队（整组替换，一次保存）。
+-- entries: [{"group_id": "...", "effect": "allow"}, {"user_id": "...", "effect": "deny"}, ...]
+create or replace function public.set_plan_access(p uuid, entries jsonb, leader_ids uuid[])
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.can_manage_plans() then raise exception '没有权限' using errcode = '42501'; end if;
+  delete from public.plan_access where plan_id = p;
+  insert into public.plan_access (plan_id, group_id, user_id, effect)
+    select p, nullif(e->>'group_id', '')::uuid, nullif(e->>'user_id', '')::uuid, e->>'effect'
+    from jsonb_array_elements(coalesce(entries, '[]'::jsonb)) e;
+  delete from public.plan_leaders where plan_id = p;
+  insert into public.plan_leaders (plan_id, user_id)
+    select distinct p, l from unnest(coalesce(leader_ids, '{}')) l;
+end;
+$$;
+
+-- ─────────────────────────── 触发器 ───────────────────────────
+
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists plans_touch on public.plans;
+create trigger plans_touch before update on public.plans for each row execute function public.touch_updated_at();
+drop trigger if exists comments_touch on public.comments;
+create trigger comments_touch before update on public.comments for each row execute function public.touch_updated_at();
+
+-- 行程段：记录最后修改人；不能把行程段挪到别的计划。
+create or replace function public.segments_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.plan_id <> old.plan_id then raise exception '不能把行程段移到别的计划'; end if;
+    new.updated_at := now();
+  end if;
+  new.updated_by := coalesce(auth.uid(), new.updated_by);
+  return new;
+end;
+$$;
+drop trigger if exists segments_before_write on public.segments;
+create trigger segments_before_write before insert or update on public.segments
+  for each row execute function public.segments_before_write();
+
+-- 留言：作者和所属行程段不能改。
+create or replace function public.comments_before_update()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.user_id <> old.user_id or new.segment_id <> old.segment_id or new.created_at <> old.created_at then
+    raise exception '只能修改留言内容';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists comments_before_update on public.comments;
+create trigger comments_before_update before update on public.comments
+  for each row execute function public.comments_before_update();
+
+-- 注册时：建 profile，加入默认分组。
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.profiles (id, display_name)
+  values (new.id, left(coalesce(nullif(btrim(new.raw_user_meta_data->>'display_name'), ''),
+                                split_part(new.email, '@', 1), ''), 60))
+  on conflict (id) do nothing;
+  insert into public.user_groups (user_id, group_id)
+    select new.id, g.id from public.groups g where g.is_default
+    on conflict do nothing;
+  return new;
+end;
+$$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ─────────────────────────── 行级安全规则 RLS ───────────────────────────
+
+alter table public.profiles enable row level security;
+alter table public.groups enable row level security;
+alter table public.user_groups enable row level security;
+alter table public.plans enable row level security;
+alter table public.plan_access enable row level security;
+alter table public.plan_leaders enable row level security;
+alter table public.segments enable row level security;
+alter table public.comments enable row level security;
+
+-- profiles：登录用户能看到名字（留言要显示作者）；只能改自己的显示名称（见下面的列权限）。
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select to authenticated using (true);
+drop policy if exists profiles_update_self on public.profiles;
+create policy profiles_update_self on public.profiles for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+
+-- groups：登录用户能看；只有管理员能增删改。
+drop policy if exists groups_select on public.groups;
+create policy groups_select on public.groups for select to authenticated using (true);
+drop policy if exists groups_write on public.groups;
+create policy groups_write on public.groups for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- user_groups：看得到自己的；管理员/管理看全部；只有管理员能改。
+drop policy if exists user_groups_select on public.user_groups;
+create policy user_groups_select on public.user_groups for select to authenticated
+  using (user_id = auth.uid() or public.can_manage_plans());
+drop policy if exists user_groups_write on public.user_groups;
+create policy user_groups_write on public.user_groups for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- plans
+drop policy if exists plans_select on public.plans;
+create policy plans_select on public.plans for select to authenticated using (public.can_view_plan(id));
+drop policy if exists plans_insert on public.plans;
+create policy plans_insert on public.plans for insert to authenticated with check (public.can_manage_plans());
+drop policy if exists plans_update on public.plans;
+create policy plans_update on public.plans for update to authenticated
+  using (public.can_manage_plans()) with check (public.can_manage_plans());
+drop policy if exists plans_delete on public.plans;
+create policy plans_delete on public.plans for delete to authenticated using (public.can_manage_plans());
+
+-- plan_access：只有管理员/管理能看和改。
+drop policy if exists plan_access_all on public.plan_access;
+create policy plan_access_all on public.plan_access for all to authenticated
+  using (public.can_manage_plans()) with check (public.can_manage_plans());
+
+-- plan_leaders：看得到计划的人能看到谁是领队；只有管理员/管理能改。
+drop policy if exists plan_leaders_select on public.plan_leaders;
+create policy plan_leaders_select on public.plan_leaders for select to authenticated using (public.can_view_plan(plan_id));
+drop policy if exists plan_leaders_write on public.plan_leaders;
+create policy plan_leaders_write on public.plan_leaders for all to authenticated
+  using (public.can_manage_plans()) with check (public.can_manage_plans());
+
+-- segments：看得到计划就能看行程；管理 / 该计划的领队能增删改。
+drop policy if exists segments_select on public.segments;
+create policy segments_select on public.segments for select to authenticated using (public.can_view_plan(plan_id));
+drop policy if exists segments_insert on public.segments;
+create policy segments_insert on public.segments for insert to authenticated
+  with check (public.can_edit_plan(plan_id) and public.can_view_plan(plan_id));
+drop policy if exists segments_update on public.segments;
+create policy segments_update on public.segments for update to authenticated
+  using (public.can_edit_plan(plan_id)) with check (public.can_edit_plan(plan_id));
+drop policy if exists segments_delete on public.segments;
+create policy segments_delete on public.segments for delete to authenticated using (public.can_edit_plan(plan_id));
+
+-- comments：看得到计划就能看留言；有留言权限才能发；自己能改、删自己的；管理和该计划领队能删任何留言。
+drop policy if exists comments_select on public.comments;
+create policy comments_select on public.comments for select to authenticated
+  using (public.can_view_plan(public.plan_of_segment(segment_id)));
+drop policy if exists comments_insert on public.comments;
+create policy comments_insert on public.comments for insert to authenticated
+  with check (user_id = auth.uid() and public.can_comment_plan(public.plan_of_segment(segment_id)));
+drop policy if exists comments_update on public.comments;
+create policy comments_update on public.comments for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid() and public.can_view_plan(public.plan_of_segment(segment_id)));
+drop policy if exists comments_delete on public.comments;
+create policy comments_delete on public.comments for delete to authenticated
+  using (user_id = auth.uid() or public.can_edit_plan(public.plan_of_segment(segment_id)));
+
+-- ─────────────────────────── 表和函数的访问权限 ───────────────────────────
+-- 没登录的访客（anon）什么都碰不到；登录用户（authenticated）再受上面的 RLS 限制。
+
+revoke all on public.profiles, public.groups, public.user_groups, public.plans, public.plan_access,
+  public.plan_leaders, public.segments, public.comments from anon, authenticated;
+grant select on public.profiles to authenticated;
+grant update (display_name) on public.profiles to authenticated;   -- 自己不能把自己设成管理员
+grant select, insert, update, delete on public.groups, public.user_groups, public.plans, public.plan_access,
+  public.plan_leaders, public.segments, public.comments to authenticated;
+
+revoke execute on all functions in schema public from public, anon;
+grant execute on function
+  public.is_admin(), public.my_group_ids(), public.can_manage_plans(), public.has_leader_role(),
+  public.has_comment_role(), public.is_plan_leader(uuid), public.can_view_plan(uuid), public.can_edit_plan(uuid),
+  public.can_comment_plan(uuid), public.plan_of_segment(uuid), public.my_permissions(), public.plan_permissions(uuid),
+  public.admin_list_users(), public.admin_set_user_groups(uuid, uuid[]), public.admin_set_admin(uuid, boolean),
+  public.set_plan_access(uuid, jsonb, uuid[])
+to authenticated;
+
+-- 给 .github/workflows/keep-supabase-awake.yml 用：不读任何数据，只让数据库动一下，免费项目就不会因闲置被暂停。
+create or replace function public.ping()
+returns boolean language sql stable set search_path = '' as $$ select true; $$;
+grant execute on function public.ping() to anon, authenticated;
+
+-- ─────────────────────────── 初始分组 ───────────────────────────
+-- 只在分组表还是空的时候建，之后在网站「管理后台 → 分组」里改。
+
+insert into public.groups (name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order)
+select * from (values
+  ('管理',   '创建旅游计划、修改所有计划和行程、设置谁能看到', true,  false, true,  false, 10),
+  ('领队',   '修改、添加被指定为领队的计划里的行程',           false, true,  true,  false, 20),
+  ('导游',   '查看并留言（可以在计划里单独被指定为领队）',     false, true,  true,  false, 30),
+  ('用户',   '查看加入的旅游计划，并在行程段里留言',           false, false, true,  false, 40),
+  ('家属',   '跟团家属：查看并留言',                           false, false, true,  false, 50),
+  ('访客',   '只能查看，不能留言',                             false, false, false, false, 60),
+  ('待审核', '新注册的账号，管理员分配分组前什么都看不到',     false, false, false, true,  90)
+) v(name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order)
+where not exists (select 1 from public.groups);
+
+-- 以前就注册过的账号补建 profile。
+insert into public.profiles (id, display_name)
+select u.id, left(coalesce(nullif(btrim(u.raw_user_meta_data->>'display_name'), ''), split_part(u.email, '@', 1), ''), 60)
+from auth.users u
+on conflict (id) do nothing;

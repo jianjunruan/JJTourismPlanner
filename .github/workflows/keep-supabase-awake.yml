@@ -1,0 +1,22 @@
+# Supabase 免费项目大约一周没有活动就会暂停。这里每 3 天调用一次 ping()（不读任何数据）。
+# 网址和 key 直接从 site/js/config.js 里读（publishable key 本来就是公开的）。还没填的时候就跳过。
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "23 4 */3 * *"   # 每 3 天 04:23 UTC
+  workflow_dispatch:          # 也可以在 Actions 页面手动运行
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping Supabase
+        run: |
+          url=$(sed -n 's/^ *supabaseUrl: *"\([^"]*\)".*/\1/p' site/js/config.js)
+          key=$(sed -n 's/^ *supabaseAnonKey: *"\([^"]*\)".*/\1/p' site/js/config.js)
+          if [ -z "$url" ] || [ -z "$key" ]; then echo "site/js/config.js 还没有填 Supabase，跳过"; exit 0; fi
+          curl -fsS -X POST -o /dev/null -w "Supabase answered HTTP %{http_code}\n" \
+            -H "apikey: $key" -H "Content-Type: application/json" -d '{}' \
+            "${url%/}/rest/v1/rpc/ping"

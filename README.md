@@ -4,6 +4,28 @@ A production-ready, multi-tenant SaaS platform for trip organizers to plan
 and manage multi-day group itineraries — replacing spreadsheet-based
 planning with a structured, collaborative tool.
 
+## 🌐 GitHub Pages + Supabase 版（现在使用的版本）
+
+`site/` 是一个不需要服务器的静态网站，放在 GitHub Pages 上，账号和数据存在 Supabase
+（和 HappyVillageBoardGame 同样的做法）。
+
+- 注册 / 登录后才能看到分享给自己的旅游计划
+- 管理员设置账户分组（管理、领队、导游、用户、家属、访客、待审核……可自己增加）并改动用户分组
+- 每个计划可以按分组、按单个用户设置「允许 / 禁止」查看，两者可以同时使用
+- 「管理」创建计划和行程；「领队」修改被分配的计划里的行程；登录用户在每个行程段里留言提意见
+
+| 文件 | 作用 |
+|---|---|
+| [`site/`](site/) | 网站（`index.html`、`js/app.js`、`js/config.js`、`css/style.css`） |
+| [`supabase/schema.sql`](supabase/schema.sql) | 数据库表和权限规则，在 Supabase SQL Editor 运行 |
+| [`docs/SUPABASE.md`](docs/SUPABASE.md) | **设置步骤和使用说明** |
+| [`.github/workflows/pages.yml`](.github/workflows/pages.yml) | 推送后自动发布 `site/` 到 GitHub Pages |
+| [`.github/workflows/keep-supabase-awake.yml`](.github/workflows/keep-supabase-awake.yml) | 每 3 天唤醒一次，防止免费 Supabase 被暂停 |
+
+本地预览：`cd site && python3 -m http.server 8000`，打开 http://localhost:8000 。
+
+下面是另一套全栈版本（Next.js + NestJS）的说明，GitHub Pages 版不依赖它。
+
 ## Stack
 
 Next.js + TypeScript + TailwindCSS + shadcn/ui · NestJS · PostgreSQL ·
