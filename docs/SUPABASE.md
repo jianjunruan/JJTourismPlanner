@@ -1,0 +1,105 @@
+# 旅游计划网站：Supabase + GitHub Pages 设置步骤
+
+网站本身是 `site/` 文件夹里的静态网页，免费放在 **GitHub Pages**；账号和数据放在免费的 **Supabase** 数据库里。
+做法和 HappyVillageBoardGame 一样：网页里只放 Supabase 的网址和公开的 publishable key，
+谁能看、谁能改全部由 [`supabase/schema.sql`](../supabase/schema.sql) 里的数据库规则（RLS）决定。
+
+## 1. 建 Supabase 项目
+1. 在 https://supabase.com 注册（免费版即可），点 **New project**，起个名字（例如 `jj-tour`），设一个数据库密码并保存好。
+2. **Region**：点 **Need a specific region?**，选离大家最近的（例如 Southeast Asia / Singapore），以后不能改。
+3. **Security**：
+   - **Enable Data API**：打开（网站要用）。
+   - **Automatically expose new tables**：关闭（`schema.sql` 自己会开放需要的表）。
+   - **Enable automatic RLS**：打开（以后加的表也默认受保护）。
+4. 等一分钟项目启动。
+
+## 2. 建表和规则
+1. 项目里打开 **SQL Editor → New query**。
+2. 把 [`supabase/schema.sql`](../supabase/schema.sql) 整段粘贴进去，点 **Run**，看到 "Success. No rows returned" 就好。
+
+这会建好：账号资料、分组、用户分组、旅游计划、可见范围、领队、行程段、留言这几张表，以及全部权限规则。
+还会建好初始分组：**管理、领队、导游、用户、家属、访客、待审核**（新注册的人默认进「待审核」，什么都看不到，等管理员分配）。
+
+以后更新了 `schema.sql`，再整段运行一次即可，已有数据会保留。
+
+## 3. 账号设置（Authentication）
+1. **Authentication → Sign In / Providers → Email**：
+   - **Allow new users to sign up**：打开（大家要能自己注册）。
+   - **Confirm email**：二选一：
+     - **关闭（最简单，推荐）**：注册后直接登录。新账号在「待审核」分组，管理员没分配之前什么都看不到，所以不怕陌生人注册。
+     - **打开**：注册后要点确认邮件。注意 Supabase 自带的邮件服务只发给项目团队成员，而且每小时只能发几封；
+       要给所有人发确认邮件，需要在 **Authentication → Emails → SMTP Settings** 设置自己的邮件服务（例如 Resend、SendGrid）。
+   - 「忘记密码」也是发邮件，同样需要自己的 SMTP 才能发给所有人。没设置的话，管理员可以在 **Authentication → Users** 里帮人重设密码。
+2. **Authentication → URL Configuration**：
+   - **Site URL**：填网站地址，例如 `https://jianjunruan.github.io/JJTourismPlanner/`
+   - **Redirect URLs**：加上 `https://jianjunruan.github.io/JJTourismPlanner/**`（确认邮件、重设密码的链接会跳回这里）。
+
+## 4. 连接网站
+1. **Project Settings → API Keys**（或 **Data API**）复制 **Project URL** 和 **publishable key**（`sb_publishable_…`，或旧版的 **anon public** key）。
+   **不要**用 secret / `service_role` key，那个绝对不能放到网页上。
+2. 填进 [`site/js/config.js`](../site/js/config.js)：
+   ```js
+   supabaseUrl: "https://abcdefghijklmnop.supabase.co",
+   supabaseAnonKey: "sb_publishable_...",
+   ```
+3. 提交并推送。
+
+## 5. 发布到 GitHub Pages
+1. GitHub 仓库 → **Settings → Pages → Build and deployment → Source** 选 **GitHub Actions**。
+2. 推送到 `master`（或 `main`）后，[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) 会自动把 `site/` 发布出去，
+   一两分钟后网站就在 `https://<你的用户名>.github.io/JJTourismPlanner/`。也可以在 **Actions** 页面手动运行。
+3. **注意**：免费账号的 GitHub Pages 只支持**公开**仓库；私有仓库需要 GitHub Pro。仓库公开没有安全问题：
+   代码里没有密码，publishable key 本来就是公开的，计划数据都在 Supabase 里，没登录、没权限的人读不到。
+
+## 6. 设置第一个管理员
+1. 打开网站，点 **注册**，用你自己的邮箱注册。
+2. 在 Supabase **SQL Editor** 运行（换成你的邮箱）：
+   ```sql
+   update public.profiles set is_admin = true
+   where id = (select id from auth.users where email = 'you@example.com');
+   ```
+3. 刷新网站，右上角会出现 **管理后台**。之后的管理员可以直接在网站上勾选，不用再写 SQL。
+
+## 7. 防止项目被暂停
+Supabase 免费项目大约一周没有活动就会暂停。[`.github/workflows/keep-supabase-awake.yml`](../.github/workflows/keep-supabase-awake.yml)
+每 3 天自动调用一次数据库里的 `ping()`（不读任何数据）。它从 `site/js/config.js` 读取网址和 key，还没填的时候会自动跳过。
+
+---
+
+## 使用说明
+
+### 角色和权限
+| 谁 | 能做什么 |
+|---|---|
+| **管理员**（账号上的开关） | 一切；在 **管理后台** 设置分组（新建、改名、改权限、删除）、改动每个人的分组、指定其他管理员 |
+| **管理** 类分组 | 创建旅游计划、修改所有计划和行程段、设置每个计划的 **可见范围 / 领队** |
+| **领队** 类分组 | 被指定为某个计划的领队后，可以修改、添加、删除这个计划里的行程段 |
+| **用户**、**家属** 等 | 查看分享给自己的计划，在行程段里留言提意见 |
+| **访客** | 只能查看，不能留言 |
+| **待审核** | 新注册默认分组，什么都看不到 |
+
+分组的权限由四个开关组合：**管理计划**、**可当领队**、**可以留言**、**新注册默认**。
+可以自己加分组，比如「司机」「摄影」「财务」「VIP 客户」，按需要勾选开关。一个人可以同时在多个分组里，权限叠加。
+
+### 谁能看到一个计划
+在计划页面点 **👥 可见范围 / 领队**：
+- **按分组**：每个分组选「允许查看」「禁止查看」或「不设置」。
+- **按用户**：每个人可以单独选「允许查看」「禁止查看」或「跟随分组」，分组和单个用户可以同时用。
+- **规则**：单个用户的设置优先于分组；同一层里禁止优先于允许；没有任何「允许」的人看不到。
+  管理员、管理类分组、本计划的领队永远能看到。
+- 表格最右边的 **结果** 一栏会即时显示每个人最后能不能看到。
+- 例子：「用户」分组允许 + 张三单独禁止 → 除了张三，所有「用户」都能看到。
+  「家属」分组禁止 + 李四单独允许 → 家属里只有李四能看到。
+
+### 领队
+在同一个页面勾选 **领队** 一栏。领队要同时在有「可当领队」开关的分组里（例如「领队」「导游」）才能修改行程，
+否则只能查看（表格里会显示 ⚠️）。
+
+### 行程段和留言
+- 行程段按日期分天显示（「第 1 天」从计划的出发日期算起），同一天按开始时间排序；没有日期的放在最后「日期未定」。
+- 地点会自动生成 Google 地图链接。
+- 每个行程段下面可以留言，自己的留言可以编辑、删除；管理和本计划的领队可以删除任何留言。
+- 在留言框里按 **Ctrl/⌘ + Enter** 直接发送。
+
+### 直接在 Supabase 里查看 / 导出
+**Table Editor** 里可以看到所有表（`plans`、`segments`、`comments` 等），可以导出 CSV 备份。
