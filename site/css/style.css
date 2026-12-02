@@ -312,9 +312,22 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 .plan-card.has-bg { position: relative; overflow: hidden; color: #fff; min-height: 150px; display: flex; flex-direction: column; justify-content: flex-end;
   background: linear-gradient(to top, rgb(0 0 0 / .72), rgb(0 0 0 / .15) 70%), var(--plan-bg) center / cover no-repeat; border-color: transparent; }
 .plan-card.has-bg h3, .plan-card.has-bg .muted, .plan-card.has-bg p { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
-.plan-hero { height: 200px; margin: -16px -16px 14px; border-radius: var(--radius) var(--radius) 0 0; background: var(--plan-bg) center / cover no-repeat; }
-@media (max-width: 600px) { .plan-hero { height: 150px; } }
 .bg-edit { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .bg-prev { width: 220px; height: 110px; border-radius: 10px; border: 1px dashed var(--line); display: grid; place-items: center;
   background: var(--bg) var(--plan-bg, none) center / cover no-repeat; }
 .bg-prev.has-bg { border-style: solid; }
+
+/* 时间表备注 */
+.tt-note { color: var(--muted); }
+/* 计划背景图：做简介的底，叠一层半透明底色让文字看得清 */
+.desc-bg { margin-top: 12px; padding: 14px 16px; min-height: 140px; border-radius: 12px;
+  background: linear-gradient(rgb(255 255 255 / .74), rgb(255 255 255 / .74)), var(--plan-bg) center / cover no-repeat; }
+:root[data-theme="dark"] .desc-bg { background: linear-gradient(rgb(19 35 58 / .78), rgb(19 35 58 / .78)), var(--plan-bg) center / cover no-repeat; }
+.desc-bg .pre { text-shadow: 0 0 6px var(--card); }
+/* 右下角回到顶部 */
+.to-top { position: fixed; right: 18px; bottom: 22px; z-index: 50; width: 46px; height: 46px; border-radius: 50%; border: 0;
+  background: var(--accent); color: var(--on-brand); font-size: 1.4rem; line-height: 1; cursor: pointer;
+  box-shadow: 0 4px 14px rgb(0 0 0 / .25); opacity: 0; pointer-events: none; transform: translateY(10px); transition: opacity .2s, transform .2s; }
+.to-top.show { opacity: .92; pointer-events: auto; transform: none; }
+.to-top:hover { opacity: 1; }
+@media print { .to-top { display: none !important; } }

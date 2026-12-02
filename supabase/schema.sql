@@ -185,6 +185,10 @@ alter table public.segments add column if not exists meet_time time;
 alter table public.segments add column if not exists meet_point text not null default '';
 alter table public.segments drop constraint if exists segments_meet_point_length;
 alter table public.segments add constraint segments_meet_point_length check (char_length(meet_point) <= 120);
+-- 时间表备注（时间表模式里显示，例如「带护照」）
+alter table public.segments add column if not exists tt_note text not null default '';
+alter table public.segments drop constraint if exists segments_tt_note_length;
+alter table public.segments add constraint segments_tt_note_length check (char_length(tt_note) <= 120);
 alter table public.segments drop constraint if exists segments_cover_ok;
 alter table public.segments add constraint segments_cover_ok check (
   (cover_url = '' or (cover_url ~ '^https://[^\s<>"]+$' and char_length(cover_url) <= 500))
