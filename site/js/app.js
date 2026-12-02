@@ -519,8 +519,13 @@
           <label for="dest">${t("destination")}</label>
           <input id="dest" type="text" maxlength="120" value="${esc(plan.destination)}" placeholder="${esc(t("destinationPh"))}">
           <div class="grid2">
-            <div><label for="sd">${t("startDate")}</label><input id="sd" type="date" value="${esc(plan.start_date || "")}"></div>
-            <div><label for="ed">${t("endDate")}</label><input id="ed" type="date" value="${esc(plan.end_date || "")}"></div>
+            <div><label id="sd-label">${t("startDate")}</label>
+              <input id="sd" name="start_date" type="hidden" value="${esc(plan.start_date || "")}" data-datepicker data-optional
+                data-quick="today,week,month" data-placeholder="${esc(t("dateNotSet"))}" data-labelledby="sd-label"></div>
+            <div><label id="ed-label">${t("endDate")}</label>
+              <input id="ed" name="end_date" type="hidden" value="${esc(plan.end_date || "")}" data-datepicker data-optional
+                data-min-field="start_date" data-quick="min,week" data-min-label="${esc(t("sameDayAsStart"))}"
+                data-placeholder="${esc(t("dateNotSet"))}" data-labelledby="ed-label"></div>
           </div>
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
@@ -531,6 +536,11 @@
         </form>
         ${id ? "" : `<p class="muted small">${t("afterCreateHint")}</p>`}
       </div>`;
+    JJDatePicker.enhance(main);
+    // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
+    $("#sd").addEventListener("change", () => {
+      if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
+    });
     $("#f").onsubmit = async (ev) => {
       ev.preventDefault();
       const row = {
@@ -668,8 +678,12 @@
       box.innerHTML = `
         <h3>${s ? t("editSegment") : t("addSegment")}</h3>
         <form>
-          <div class="grid3">
-            <div><label>${t("segDate")}</label><input name="day_date" type="date" value="${esc(v.day_date || "")}"></div>
+          <label id="seg-date-label">${t("segDate")}</label>
+          <input name="day_date" type="hidden" value="${esc(v.day_date || "")}" data-datepicker data-optional
+            data-min="${esc(plan.start_date || "")}" data-max="${esc(plan.end_date || "")}"
+            data-quick="${plan.start_date ? "min" : "today"}" data-min-label="${esc(t("dayN", { n: 1 }))}"
+            data-placeholder="${esc(t("datesTbd"))}" data-labelledby="seg-date-label">
+          <div class="grid2">
             <div><label>${t("startTime")}</label><input name="start_time" type="time" value="${esc(fmtTime(v.start_time))}"></div>
             <div><label>${t("endTime")}</label><input name="end_time" type="time" value="${esc(fmtTime(v.end_time))}"></div>
           </div>
@@ -685,6 +699,7 @@
           </div>
         </form>`;
       mount.replaceChildren(box);
+      JJDatePicker.enhance(box);
       box.scrollIntoView({ behavior: "smooth", block: "center" });
       $("input[name=title]", box).focus();
       $("[data-cancel]", box).onclick = () => (s ? reload() : box.remove());
