@@ -167,6 +167,11 @@ alter table public.segments drop constraint if exists segments_map_provider;
 alter table public.segments add constraint segments_map_provider check (map_provider in ('google', 'amap'));
 -- 行程段的图片（最多 3 张）：存 Storage 桶 segment-photos 里的路径「<计划 id>/<文件名>」
 alter table public.segments add column if not exists photos text[] not null default '{}';
+-- 计划背景图：存在 segment-photos 桶里「<计划 id>/bg-<文件名>」，在计划列表和计划页显示
+alter table public.plans add column if not exists bg_path text not null default '';
+alter table public.plans drop constraint if exists plans_bg_path_ok;
+alter table public.plans add constraint plans_bg_path_ok check (
+  bg_path = '' or (bg_path ~ '^[0-9a-f-]{36}/bg-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(bg_path, '/', 1) = id::text));
 -- 行程段的大概预算（和计划用同一个币种、同样按每人或全团算）
 alter table public.segments add column if not exists budget numeric(12,2);
 alter table public.segments drop constraint if exists segments_budget_ok;

@@ -323,6 +323,9 @@
       return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
     } catch (e) { console.warn(e); return {}; }
   }
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID()
+    : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+  const cssUrl = (u) => `url("${String(u).replace(/["\\\n\r]/g, "")}")`;
   const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
   // 点缩略图看大图
   // 只放行 http(s) 网址，免得出现 javascript: 之类的链接
@@ -636,8 +639,9 @@
     const upcoming = plans.filter((x) => !x.end_date || x.end_date >= today);
     const past = plans.filter((x) => x.end_date && x.end_date < today);
     const noAccess = p.pending && plans.length === 0;
+    const bgUrls = await signPhotos(plans.map((x) => x.bg_path).filter(Boolean));
     const card = (x) => `
-      <a class="card plan-card" href="#/plan/${x.id}">
+      <a class="card plan-card${bgUrls[x.bg_path] ? " has-bg" : ""}" href="#/plan/${x.id}"${bgUrls[x.bg_path] ? ` style="--plan-bg:${esc(cssUrl(bgUrls[x.bg_path]))}"` : ""}>
         <h3>${esc(x.title)}</h3>
         <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${routeText(x) ? " · " + esc(routeText(x)) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
@@ -660,6 +664,7 @@
   async function viewPlanForm(id) {
     if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">${t("onlyManagersPlans")}</div>`);
     let plan = { title: "", origin: lastOrigin(), destination: "", start_date: "", end_date: "", description: "" };
+    const planId = id || newId();   // 新计划先定好 id，背景图才能先上传
     if (id) {
       plan = await q(sb.from("plans").select("*").eq("id", id).maybeSingle());
       if (!plan) return (main.innerHTML = `<div class="notice error">${t("planNotFound")}</div>`);
@@ -698,6 +703,15 @@
           </div>
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
+          <label>🖼️ ${t("planBg")}</label>
+          <div class="bg-edit">
+            <div class="bg-prev" id="bg-prev"><span class="muted small">${t("noBg")}</span></div>
+            <div class="row">
+              <label class="btn sm">${t("uploadBg")}<input type="file" accept="image/*" hidden id="bg-file"></label>
+              <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
+            </div>
+          </div>
+          <div class="muted small">${t("planBgHint")}</div>
           <label for="visa">🛂 ${t("visaTitle")}</label>
           <textarea id="visa" maxlength="5000" rows="6" placeholder="${esc(t("visaPh"))}">${esc(plan.visa_info || "")}</textarea>
           <div class="muted small">${t("visaHint")}</div>
@@ -788,6 +802,36 @@
 
     JJDatePicker.enhance(main);
     paintMain();
+    // 背景图：选了就先上传，保存计划时才写进去；没用上的图片保存后删掉
+    const startBg = plan.bg_path || "";
+    let bgPath = startBg, bgBusy = false;
+    const uploadedBg = [], bgLocal = {};
+    const paintBg = async () => {
+      const box = $("#bg-prev");
+      let url = bgPath ? bgLocal[bgPath] : "";
+      if (bgPath && !url) url = (await signPhotos([bgPath]))[bgPath] || "";
+      box.classList.toggle("has-bg", !!url);
+      box.style.setProperty("--plan-bg", url ? cssUrl(url) : "none");
+      box.innerHTML = bgBusy ? `<span class="small">${t("photoUploading")}</span>` : url ? "" : `<span class="muted small">${t("noBg")}</span>`;
+      $("#bg-remove").classList.toggle("hidden", !bgPath);
+    };
+    paintBg();
+    $("#bg-remove").onclick = () => { bgPath = ""; paintBg(); };
+    $("#bg-file").onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      bgBusy = true; paintBg();
+      try {
+        const { blob, type } = await shrinkImage(file);
+        const path = `${planId}/bg-${newId()}.${PHOTO_TYPES[type]}`;
+        await q(sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: type, upsert: false }));
+        uploadedBg.push(path);
+        bgLocal[path] = URL.createObjectURL(blob);
+        bgPath = path;
+      } catch (err) { fail(err); }
+      finally { bgBusy = false; paintBg(); }
+    };
     // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
     $("#sd").addEventListener("change", () => {
       if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
@@ -828,18 +872,22 @@
       if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
       if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
       if (acard || (id && "arrival_card_url" in plan)) row.arrival_card_url = acard;
+      if (bgBusy) return toast(t("photoWait"), true);
+      if (bgPath || startBg || (id && "bg_path" in plan)) row.bg_path = bgPath;
+      if (!id && bgPath) row.id = planId;
+      const cleanBg = () => removePhotos([startBg, ...uploadedBg].filter((x) => x && x !== bgPath));
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
         const remember = () => { try { if (origin) localStorage.setItem(ORIGIN_KEY, origin); } catch (e) {} };
         if (id) {
           await q(sb.from("plans").update(row).eq("id", id));
-          remember();
+          remember(); cleanBg();
           toast(t("saved"));
           go(`#/plan/${id}`);
         } else {
           const created = await q(sb.from("plans").insert(row).select("id").single());
-          remember();
+          remember(); cleanBg();
           toast(t("createdSetAccess"));
           go(`#/plan/${created.id}/access`);
         }
@@ -851,7 +899,7 @@
         // 先记下这个计划所有行程段的图片，计划删掉后一起删
         const segs = await q(sb.from("segments").select("*").eq("plan_id", id)).catch(() => []);
         await q(sb.from("plans").delete().eq("id", id));
-        removePhotos(segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : [])));
+        removePhotos([...(plan.bg_path ? [plan.bg_path] : []), ...segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : []))]);
         toast(t("deleted"));
         go("#/");
       } catch (e) { fail(e); }
@@ -879,7 +927,8 @@
       : [];
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
-    const photoUrls = await signPhotos(segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : [])));
+    const photoUrls = await signPhotos([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
+    const planBg = plan.bg_path ? photoUrls[plan.bg_path] : "";
 
     // 按日期分组
     const days = [];
@@ -996,6 +1045,7 @@
     main.innerHTML = `
       <p><a href="#/">${t("allPlans")}</a></p>
       <div class="card">
+        ${planBg ? `<div class="plan-hero" style="--plan-bg:${esc(cssUrl(planBg))}"></div>` : ""}
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
