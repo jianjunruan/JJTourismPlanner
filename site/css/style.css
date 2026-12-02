@@ -288,3 +288,33 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 @media (max-width: 600px) { .seg-cover img { height: 170px; } }
 .cover-edit { margin-top: 12px; }
 .cover-edit summary { cursor: pointer; font-weight: 600; }
+
+/* 计划页：详细 / 时间表 切换 */
+.view-switch { display: inline-flex; margin: 14px 0 4px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.view-switch button { border: 0; background: none; padding: 7px 14px; cursor: pointer; color: var(--text); font: inherit; }
+.view-switch button[aria-selected="true"] { background: var(--accent); color: var(--on-brand); font-weight: 600; }
+/* 时间表模式 */
+.timetable { padding-top: 6px; }
+.tt-day + .tt-day { margin-top: 18px; }
+.tt-row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.tt-row:last-child { border-bottom: 0; }
+.tt-time { font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tt-untimed .tt-time { color: var(--muted); font-weight: 400; }
+.tt-title { font-weight: 600; text-align: left; padding: 0; color: var(--text); }
+.tt-title:hover { text-decoration: underline; }
+.meet { color: #b45309; }
+:root[data-theme="dark"] .meet { color: #fbbf24; }
+.seg.flash { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow .3s; }
+@media (max-width: 600px) { .tt-row { grid-template-columns: 62px 1fr; gap: 8px; } .tt-end { display: block; font-weight: 400; font-size: .85em; color: var(--muted); } }
+@media print { .topbar, .footer, .view-switch, #add-seg, .seg-actions { display: none !important; } }
+
+/* 计划背景图 */
+.plan-card.has-bg { position: relative; overflow: hidden; color: #fff; min-height: 150px; display: flex; flex-direction: column; justify-content: flex-end;
+  background: linear-gradient(to top, rgb(0 0 0 / .72), rgb(0 0 0 / .15) 70%), var(--plan-bg) center / cover no-repeat; border-color: transparent; }
+.plan-card.has-bg h3, .plan-card.has-bg .muted, .plan-card.has-bg p { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+.plan-hero { height: 200px; margin: -16px -16px 14px; border-radius: var(--radius) var(--radius) 0 0; background: var(--plan-bg) center / cover no-repeat; }
+@media (max-width: 600px) { .plan-hero { height: 150px; } }
+.bg-edit { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.bg-prev { width: 220px; height: 110px; border-radius: 10px; border: 1px dashed var(--line); display: grid; place-items: center;
+  background: var(--bg) var(--plan-bg, none) center / cover no-repeat; }
+.bg-prev.has-bg { border-style: solid; }

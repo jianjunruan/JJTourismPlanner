@@ -121,6 +121,9 @@
     google: (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`,
     amap: (q) => `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&src=jjtour&callnative=1`,
   };
+  const VIEW_KEY = "jj-tour-view";  // 计划页：详细 / 时间表
+  const getView = () => { try { return localStorage.getItem(VIEW_KEY) === "timetable" ? "timetable" : "detail"; } catch (e) { return "detail"; } };
+  const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 读写不了也没关系 */ } };
   const MAP_KEY = "jj-tour-map";   // 新行程段默认用上次选的地图
   const ORIGIN_KEY = "jj-tour-origin"; // 新建计划时，出发地点默认填上次用的
   const lastOrigin = () => { try { return localStorage.getItem(ORIGIN_KEY) || ""; } catch (e) { return ""; } };
@@ -320,6 +323,9 @@
       return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
     } catch (e) { console.warn(e); return {}; }
   }
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID()
+    : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+  const cssUrl = (u) => `url("${String(u).replace(/["\\\n\r]/g, "")}")`;
   const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
   // 点缩略图看大图
   // 只放行 http(s) 网址，免得出现 javascript: 之类的链接
@@ -633,8 +639,9 @@
     const upcoming = plans.filter((x) => !x.end_date || x.end_date >= today);
     const past = plans.filter((x) => x.end_date && x.end_date < today);
     const noAccess = p.pending && plans.length === 0;
+    const bgUrls = await signPhotos(plans.map((x) => x.bg_path).filter(Boolean));
     const card = (x) => `
-      <a class="card plan-card" href="#/plan/${x.id}">
+      <a class="card plan-card${bgUrls[x.bg_path] ? " has-bg" : ""}" href="#/plan/${x.id}"${bgUrls[x.bg_path] ? ` style="--plan-bg:${esc(cssUrl(bgUrls[x.bg_path]))}"` : ""}>
         <h3>${esc(x.title)}</h3>
         <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${routeText(x) ? " · " + esc(routeText(x)) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
@@ -657,6 +664,7 @@
   async function viewPlanForm(id) {
     if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">${t("onlyManagersPlans")}</div>`);
     let plan = { title: "", origin: lastOrigin(), destination: "", start_date: "", end_date: "", description: "" };
+    const planId = id || newId();   // 新计划先定好 id，背景图才能先上传
     if (id) {
       plan = await q(sb.from("plans").select("*").eq("id", id).maybeSingle());
       if (!plan) return (main.innerHTML = `<div class="notice error">${t("planNotFound")}</div>`);
@@ -695,6 +703,15 @@
           </div>
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
+          <label>🖼️ ${t("planBg")}</label>
+          <div class="bg-edit">
+            <div class="bg-prev" id="bg-prev"><span class="muted small">${t("noBg")}</span></div>
+            <div class="row">
+              <label class="btn sm">${t("uploadBg")}<input type="file" accept="image/*" hidden id="bg-file"></label>
+              <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
+            </div>
+          </div>
+          <div class="muted small">${t("planBgHint")}</div>
           <label for="visa">🛂 ${t("visaTitle")}</label>
           <textarea id="visa" maxlength="5000" rows="6" placeholder="${esc(t("visaPh"))}">${esc(plan.visa_info || "")}</textarea>
           <div class="muted small">${t("visaHint")}</div>
@@ -785,6 +802,36 @@
 
     JJDatePicker.enhance(main);
     paintMain();
+    // 背景图：选了就先上传，保存计划时才写进去；没用上的图片保存后删掉
+    const startBg = plan.bg_path || "";
+    let bgPath = startBg, bgBusy = false;
+    const uploadedBg = [], bgLocal = {};
+    const paintBg = async () => {
+      const box = $("#bg-prev");
+      let url = bgPath ? bgLocal[bgPath] : "";
+      if (bgPath && !url) url = (await signPhotos([bgPath]))[bgPath] || "";
+      box.classList.toggle("has-bg", !!url);
+      box.style.setProperty("--plan-bg", url ? cssUrl(url) : "none");
+      box.innerHTML = bgBusy ? `<span class="small">${t("photoUploading")}</span>` : url ? "" : `<span class="muted small">${t("noBg")}</span>`;
+      $("#bg-remove").classList.toggle("hidden", !bgPath);
+    };
+    paintBg();
+    $("#bg-remove").onclick = () => { bgPath = ""; paintBg(); };
+    $("#bg-file").onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      bgBusy = true; paintBg();
+      try {
+        const { blob, type } = await shrinkImage(file);
+        const path = `${planId}/bg-${newId()}.${PHOTO_TYPES[type]}`;
+        await q(sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: type, upsert: false }));
+        uploadedBg.push(path);
+        bgLocal[path] = URL.createObjectURL(blob);
+        bgPath = path;
+      } catch (err) { fail(err); }
+      finally { bgBusy = false; paintBg(); }
+    };
     // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
     $("#sd").addEventListener("change", () => {
       if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
@@ -825,18 +872,22 @@
       if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
       if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
       if (acard || (id && "arrival_card_url" in plan)) row.arrival_card_url = acard;
+      if (bgBusy) return toast(t("photoWait"), true);
+      if (bgPath || startBg || (id && "bg_path" in plan)) row.bg_path = bgPath;
+      if (!id && bgPath) row.id = planId;
+      const cleanBg = () => removePhotos([startBg, ...uploadedBg].filter((x) => x && x !== bgPath));
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
         const remember = () => { try { if (origin) localStorage.setItem(ORIGIN_KEY, origin); } catch (e) {} };
         if (id) {
           await q(sb.from("plans").update(row).eq("id", id));
-          remember();
+          remember(); cleanBg();
           toast(t("saved"));
           go(`#/plan/${id}`);
         } else {
           const created = await q(sb.from("plans").insert(row).select("id").single());
-          remember();
+          remember(); cleanBg();
           toast(t("createdSetAccess"));
           go(`#/plan/${created.id}/access`);
         }
@@ -848,7 +899,7 @@
         // 先记下这个计划所有行程段的图片，计划删掉后一起删
         const segs = await q(sb.from("segments").select("*").eq("plan_id", id)).catch(() => []);
         await q(sb.from("plans").delete().eq("id", id));
-        removePhotos(segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : [])));
+        removePhotos([...(plan.bg_path ? [plan.bg_path] : []), ...segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : []))]);
         toast(t("deleted"));
         go("#/");
       } catch (e) { fail(e); }
@@ -876,7 +927,8 @@
       : [];
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
-    const photoUrls = await signPhotos(segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : [])));
+    const photoUrls = await signPhotos([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
+    const planBg = plan.bg_path ? photoUrls[plan.bg_path] : "";
 
     // 按日期分组
     const days = [];
@@ -897,6 +949,7 @@
         <div class="pre cbody">${esc(c.body)}</div>
       </div>`;
 
+    const view = getView();
     // 预算（仅供参考）
     const bCur = plan.budget_currency || "SGD";
     const bSuffix = plan.budget_per_person === false ? t("groupShort") : t("perPersonShort");
@@ -916,6 +969,19 @@
       }
       budgetHtml = `<div class="budget-box">💰 ${parts.join(" · ")} <span class="muted small">${t("forReference")}</span></div>`;
     }
+    // 集合时间 / 地点
+    const meetHtml = (s) => (s.meet_time || s.meet_point
+      ? `<div class="small meet">🚩 ${t("meetLabel")}${s.meet_time ? `<b>${esc(fmtTime(s.meet_time))}</b>` : ""}${s.meet_time && s.meet_point ? " · " : ""}${esc(s.meet_point || "")}</div>` : "");
+    // 时间表模式：一行一个，只有时间、去哪里、在哪里集合
+    const ttRow = (s) => {
+      return `<div class="tt-row${s.start_time ? "" : " tt-untimed"}">
+        <div class="tt-time">${s.start_time ? `${esc(fmtTime(s.start_time))}${s.end_time ? `<span class="tt-end">–${esc(fmtTime(s.end_time))}</span>` : ""}` : "—"}</div>
+        <div class="tt-main">
+          <button type="button" class="linkbtn tt-title" data-goto="${s.id}">${esc(s.title)}</button>
+          ${s.location ? `<div class="small"><a href="${MAPS[s.map_provider === "amap" ? "amap" : "google"](s.location)}" target="_blank" rel="noopener">📍 ${esc(s.location)}</a></div>` : ""}
+          ${meetHtml(s)}
+        </div></div>`;
+    };
     const segHtml = (s) => {
       const cs = bySeg[s.id] || [];
       const time = s.start_time ? `${fmtTime(s.start_time)}${s.end_time ? "–" + fmtTime(s.end_time) : ""}` : "";
@@ -933,6 +999,7 @@
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
             ${s.location ? `<div class="small">${mapLink(s.location, s.map_provider)}</div>` : ""}
             ${hasAmt(s.budget) ? `<div class="small seg-budget">💰 ${t("approx")} ${esc(money(s.budget))}</div>` : ""}
+            ${meetHtml(s)}
           </div>
           ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">${t("edit")}</button>
             <button class="btn sm danger" data-act="sdel">${t("delete")}</button></div>` : ""}
@@ -978,6 +1045,7 @@
     main.innerHTML = `
       <p><a href="#/">${t("allPlans")}</a></p>
       <div class="card">
+        ${planBg ? `<div class="plan-hero" style="--plan-bg:${esc(cssUrl(planBg))}"></div>` : ""}
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
@@ -997,7 +1065,12 @@
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
-      ${days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
+      ${segments.length ? `<div class="view-switch" role="tablist" aria-label="${esc(t("viewMode"))}">
+        <button type="button" role="tab" data-view="detail" aria-selected="${view === "detail"}">📋 ${t("viewDetail")}</button>
+        <button type="button" role="tab" data-view="timetable" aria-selected="${view === "timetable"}">🕒 ${t("viewTimetable")}</button></div>` : ""}
+      ${view === "timetable"
+        ? `<div class="card timetable">${days.map((d) => `<section class="tt-day">${dayHead(d.key, d.items)}${d.items.map(ttRow).join("")}</section>`).join("")}</div>`
+        : days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
     const reload = () => viewPlan(id);
     const vb = $("#visa-btn");
@@ -1032,6 +1105,10 @@
             <a class="small map-test" target="_blank" rel="noopener" href="#">${t("mapPreview")}</a>
           </div>
           <label>${t("details")}</label>
+          <div class="grid2">
+            <div><label>🚩 ${t("meetTime")}</label><input name="meet_time" type="time" value="${esc(fmtTime(v.meet_time))}"></div>
+            <div><label>🚩 ${t("meetPoint")}</label><input name="meet_point" type="text" maxlength="120" value="${esc(v.meet_point || "")}" placeholder="${esc(t("meetPointPh"))}"></div>
+          </div>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           ${perm.can_manage ? `<label>💰 ${t("segBudget", { c: bCur, b: plan.budget_per_person === false ? t("wholeGroup") : t("perPerson") })}</label>
           <input name="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(v.budget) ? esc(String(Number(v.budget))) : ""}" placeholder="${esc(t("segBudgetPh"))}">` : ""}
@@ -1135,6 +1212,8 @@
         if (cs && !safeUrl(cs)) return toast(t("coverBad"), true);
         // 数据库还没加这几栏、也没填时不发
         if (cu || cc || cs || (s && "cover_url" in s)) Object.assign(row, { cover_url: cu, cover_credit: cc, cover_source: cs });
+        const mt = f.meet_time.value || null, mp = f.meet_point.value.trim();
+        if (mt || mp || (s && "meet_point" in s)) Object.assign(row, { meet_time: mt, meet_point: mp });
         if (uploading) return toast(t("photoWait"), true);
         // 同样：没用图片功能、数据库也还没有这一栏时不发
         if (photos.length || startPhotos.length || (s && "photos" in s)) row.photos = photos;
@@ -1154,6 +1233,15 @@
     if (perm.can_edit) $("#add-seg").onclick = () => segForm(null, $("#seg-form-top"));
 
     main.onclick = async (ev) => {
+      const vs = ev.target.closest("[data-view]");
+      if (vs) { setView(vs.dataset.view); return reload(); }
+      const go2 = ev.target.closest("[data-goto]");
+      if (go2) {
+        setView("detail"); await reload();
+        const el = document.getElementById("seg-" + go2.dataset.goto);
+        if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+        return;
+      }
       const ph = ev.target.closest("[data-photo]");
       if (ph) return openPhoto(ph.dataset.photo, ph.getAttribute("aria-label"));
       const btn = ev.target.closest("[data-act]");
