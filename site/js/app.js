@@ -41,7 +41,7 @@
     [/JWT expired/i, "errExpired"],
     [/不能把行程段移到别的计划/, "errMoveSeg"],
     [/只能修改留言内容/, "errCommentEdit"],
-    [/Could not find the '\w+' column|column .* does not exist/i, "errSchemaOld"],
+    [/Could not find the '\w+' column|column .* does not exist|Bucket not found/i, "errSchemaOld"],
   ];
   function errText(e) {
     const m = (e && (e.message || e.error_description || e.msg)) || String(e || t("errUnknown"));
@@ -260,6 +260,59 @@
   let meFor = null;
 
   // ───────── 分组主题：网站颜色和左上角 logo 跟着自己所在的分组 ─────────
+  // ───────── 行程段图片：不公开的 Storage 桶，看图要用有时效的签名链接 ─────────
+  const PHOTO_BUCKET = "segment-photos";
+  const PHOTO_MAX = 3;
+  const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  // 手机照片通常好几 MB：先缩小到最长边 1600px、存成 JPEG，上传快、也省免费空间
+  async function shrinkImage(file) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      if (scale === 1 && file.size <= 1.5e6 && PHOTO_TYPES[file.type]) return { blob: file, type: file.type };
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bmp.width * scale);
+      canvas.height = Math.round(bmp.height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";   // 透明的 PNG 转 JPEG 时垫白底
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.82));
+      if (!blob) throw new Error("toBlob");
+      return { blob, type: "image/jpeg" };
+    } catch (e) {
+      // 浏览器打不开的格式（例如有些电脑上的 HEIC）：是允许的格式又不太大就原样上传
+      if (PHOTO_TYPES[file.type] && file.size <= 5 * 1024 * 1024) return { blob: file, type: file.type };
+      throw new Error(t("photoUnreadable"));
+    }
+  }
+  // 一次拿到多张图片的链接（1 小时内有效）；拿不到（例如数据库还没更新）就当作没有图片
+  async function signPhotos(paths) {
+    if (!paths.length) return {};
+    try {
+      const { data, error } = await sb.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
+      if (error) throw error;
+      return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    } catch (e) { console.warn(e); return {}; }
+  }
+  const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
+  // 点缩略图看大图
+  let lightbox = null;
+  function openPhoto(url, alt) {
+    if (!lightbox) {
+      lightbox = document.createElement("dialog");
+      lightbox.className = "lightbox";
+      lightbox.innerHTML = `<img alt=""><button type="button" class="lightbox-x">×</button>`;
+      lightbox.addEventListener("click", (e) => { if (e.target === lightbox || e.target.closest(".lightbox-x")) lightbox.close(); });
+      document.body.appendChild(lightbox);
+    }
+    $(".lightbox-x", lightbox).setAttribute("aria-label", t("close"));
+    const img = $("img", lightbox);
+    img.src = url;
+    img.alt = alt || "";
+    lightbox.showModal();
+  }
+
   const LOGO_BUCKET = "group-logos";
   const logoUrl = (path) => (path ? sb.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl : "");
   const defaultFavicon = $("link[rel=icon]")?.getAttribute("href");
@@ -700,7 +753,10 @@
     if (id) $("#del").onclick = async () => {
       if (!confirm(t("confirmDeletePlan", { title: plan.title }))) return;
       try {
+        // 先记下这个计划所有行程段的图片，计划删掉后一起删
+        const segs = await q(sb.from("segments").select("*").eq("plan_id", id)).catch(() => []);
         await q(sb.from("plans").delete().eq("id", id));
+        removePhotos(segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : [])));
         toast(t("deleted"));
         go("#/");
       } catch (e) { fail(e); }
@@ -728,6 +784,7 @@
       : [];
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
+    const photoUrls = await signPhotos(segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : [])));
 
     // 按日期分组
     const days = [];
@@ -762,6 +819,9 @@
             <button class="btn sm danger" data-act="sdel">${t("delete")}</button></div>` : ""}
         </div>
         ${s.details ? `<div class="pre" style="margin-top:8px">${esc(s.details)}</div>` : ""}
+        ${(s.photos || []).some((p) => photoUrls[p]) ? `<div class="seg-photos">${(s.photos || []).filter((p) => photoUrls[p]).map((p, i) =>
+          `<button type="button" class="seg-photo" data-photo="${esc(photoUrls[p])}" aria-label="${esc(t("photoN", { title: s.title, n: i + 1 }))}">
+            <img src="${esc(photoUrls[p])}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
         <div class="comments">
           <div class="muted small">💬 ${t("commentsCount", { n: cs.length })}</div>
           ${cs.map(commentHtml).join("")}
@@ -848,6 +908,9 @@
           </div>
           <label>${t("details")}</label>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
+          <label>${t("photos")}</label>
+          <div class="photo-edit"></div>
+          <div class="muted small">${t("photosHint")}</div>
           <div class="row" style="margin-top:12px">
             <button class="btn primary" type="submit">${t("save")}</button>
             <button class="btn" type="button" data-cancel>${t("cancel")}</button>
@@ -866,9 +929,51 @@
       box.addEventListener("input", paintMapTest);
       box.addEventListener("change", paintMapTest);
       paintMapTest();
+
+      // ── 图片：最多 3 张。选了马上缩小、上传；点「保存」才挂到行程段上 ──
+      const startPhotos = Array.isArray(v.photos) ? [...v.photos] : [];
+      let photos = [...startPhotos];
+      const uploadedNow = [];                       // 这次上传的，没保存就删掉
+      const localUrl = { ...photoUrls };            // 路径 → 可以显示的链接
+      let uploading = 0;
+      const paintPhotos = () => {
+        $(".photo-edit", box).innerHTML = photos.map((p, i) => `
+          <div class="photo-tile">${localUrl[p] ? `<img src="${esc(localUrl[p])}" alt="">` : ""}
+            <button type="button" class="photo-x" data-rm-photo="${i}" aria-label="${esc(t("removePhoto"))}">×</button></div>`).join("")
+          + (uploading ? `<div class="photo-tile busy">${t("photoUploading")}</div>` : "")
+          + (photos.length + uploading < PHOTO_MAX ? `<label class="photo-tile add">＋ ${t("addPhotos")}
+              <input type="file" accept="image/*" multiple hidden data-photo-file></label>` : "");
+      };
+      paintPhotos();
+      $(".photo-edit", box).addEventListener("click", (e) => {
+        const x = e.target.closest("[data-rm-photo]");
+        if (x) { photos.splice(Number(x.dataset.rmPhoto), 1); paintPhotos(); }
+      });
+      $(".photo-edit", box).addEventListener("change", async (e) => {
+        if (!e.target.matches("[data-photo-file]")) return;
+        const files = [...e.target.files];
+        const room = PHOTO_MAX - photos.length - uploading;
+        if (files.length > room) toast(t("photoTooMany", { n: PHOTO_MAX }), true);
+        for (const file of files.slice(0, Math.max(0, room))) {
+          uploading++; paintPhotos();
+          try {
+            const { blob, type } = await shrinkImage(file);
+            const path = `${id}/${crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)}.${PHOTO_TYPES[type]}`;
+            await q(sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: type, upsert: false }));
+            uploadedNow.push(path);
+            localUrl[path] = URL.createObjectURL(blob);
+            photos.push(path);
+          } catch (err) { fail(err); }
+          finally { uploading--; paintPhotos(); }
+        }
+      });
+
       box.scrollIntoView({ behavior: "smooth", block: "center" });
       $("input[name=title]", box).focus();
-      $("[data-cancel]", box).onclick = () => (s ? reload() : box.remove());
+      $("[data-cancel]", box).onclick = () => {
+        removePhotos(uploadedNow);                  // 取消了：这次上传的图片删掉
+        s ? reload() : box.remove();
+      };
       $("form", box).onsubmit = async (ev) => {
         ev.preventDefault();
         const f = ev.target.elements;
@@ -884,11 +989,16 @@
         const provider = f.map_provider.value === "amap" ? "amap" : "google";
         if (provider === "amap" || (s && "map_provider" in s)) row.map_provider = provider;
         try { localStorage.setItem(MAP_KEY, provider); } catch (e) { /* 读写不了也没关系 */ }
+        if (uploading) return toast(t("photoWait"), true);
+        // 同样：没用图片功能、数据库也还没有这一栏时不发
+        if (photos.length || startPhotos.length || (s && "photos" in s)) row.photos = photos;
         const btn = $("button[type=submit]", box);
         busy(btn, true);
         try {
           if (s) await q(sb.from("segments").update(row).eq("id", s.id));
           else await q(sb.from("segments").insert({ ...row, plan_id: id }));
+          // 不再用的图片文件删掉：移除的旧图，和这次上传了又移除的
+          removePhotos([...startPhotos, ...uploadedNow].filter((p) => !photos.includes(p)));
           toast(t("saved"));
           reload();
         } catch (e) { fail(e); busy(btn, false); }
@@ -898,6 +1008,8 @@
     if (perm.can_edit) $("#add-seg").onclick = () => segForm(null, $("#seg-form-top"));
 
     main.onclick = async (ev) => {
+      const ph = ev.target.closest("[data-photo]");
+      if (ph) return openPhoto(ph.dataset.photo, ph.getAttribute("aria-label"));
       const btn = ev.target.closest("[data-act]");
       if (!btn || btn.tagName === "FORM") return;
       const segEl = btn.closest("[data-sid]");
@@ -911,6 +1023,7 @@
         } else if (act === "sdel" && seg) {
           if (!confirm(t("confirmDeleteSeg", { title: seg.title }))) return;
           await q(sb.from("segments").delete().eq("id", seg.id));
+          removePhotos(seg.photos || []);
           toast(t("deleted"));
           reload();
         } else if (act === "cdel") {

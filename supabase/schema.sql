@@ -144,6 +144,16 @@ create table if not exists public.segments (
 alter table public.segments add column if not exists map_provider text not null default 'google';
 alter table public.segments drop constraint if exists segments_map_provider;
 alter table public.segments add constraint segments_map_provider check (map_provider in ('google', 'amap'));
+-- 行程段的图片（最多 3 张）：存 Storage 桶 segment-photos 里的路径「<计划 id>/<文件名>」
+alter table public.segments add column if not exists photos text[] not null default '{}';
+create or replace function public.segment_photos_ok(a text[], plan uuid)
+returns boolean language sql immutable set search_path = '' as $$
+  select cardinality(a) <= 3
+     and coalesce((select bool_and(x ~ '^[0-9a-f-]{36}/[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(x, '/', 1) = plan::text)
+                   from unnest(a) x), true);
+$$;
+alter table public.segments drop constraint if exists segments_photos_ok;
+alter table public.segments add constraint segments_photos_ok check (public.segment_photos_ok(photos, plan_id));
 create index if not exists segments_plan_idx on public.segments (plan_id, day_date, start_time, sort_order);
 
 -- 行程段里的留言 / 意见。
@@ -588,6 +598,40 @@ create policy "Admins can delete group logos" on storage.objects
 drop policy if exists "Admins can list group logos" on storage.objects;
 create policy "Admins can list group logos" on storage.objects
   for select to authenticated using (bucket_id = 'group-logos' and public.is_admin());
+
+-- 行程段图片：不公开的 Storage 桶 segment-photos（JPG / PNG / WebP，每张最大 5 MB）。
+-- 文件放在「<计划 id>/」下面：看得到这个计划的人才能看图片，能修改这个计划行程的人（管理、本计划领队）才能上传、删除。
+create or replace function public.photo_plan_id(path text)
+returns uuid language plpgsql immutable set search_path = '' as $$
+begin
+  return split_part(path, '/', 1)::uuid;
+exception when others then
+  return null;   -- 路径不对就当作没有计划，下面的规则会拒绝
+end;
+$$;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('segment-photos', 'segment-photos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update
+  set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Plan viewers can see segment photos" on storage.objects;
+create policy "Plan viewers can see segment photos" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'segment-photos' and public.photo_plan_id(name) is not null and public.can_view_plan(public.photo_plan_id(name)));
+drop policy if exists "Plan editors can upload segment photos" on storage.objects;
+create policy "Plan editors can upload segment photos" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'segment-photos' and public.photo_plan_id(name) is not null and public.can_edit_plan(public.photo_plan_id(name)));
+drop policy if exists "Plan editors can replace segment photos" on storage.objects;
+create policy "Plan editors can replace segment photos" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'segment-photos' and public.photo_plan_id(name) is not null and public.can_edit_plan(public.photo_plan_id(name)))
+  with check (bucket_id = 'segment-photos' and public.photo_plan_id(name) is not null and public.can_edit_plan(public.photo_plan_id(name)));
+drop policy if exists "Plan editors can delete segment photos" on storage.objects;
+create policy "Plan editors can delete segment photos" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'segment-photos' and public.photo_plan_id(name) is not null and public.can_edit_plan(public.photo_plan_id(name)));
+grant execute on function public.photo_plan_id(text), public.segment_photos_ok(text[], uuid) to authenticated;
 
 -- 给 .github/workflows/keep-supabase-awake.yml 用：不读任何数据，只让数据库动一下，免费项目就不会因闲置被暂停。
 create or replace function public.ping()
