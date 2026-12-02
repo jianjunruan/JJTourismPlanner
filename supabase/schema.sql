@@ -82,6 +82,10 @@ create table if not exists public.plans (
   updated_at timestamptz not null default now(),
   constraint plans_dates check (start_date is null or end_date is null or end_date >= start_date)
 );
+-- 出发地点（例如：新加坡），和目的地一起显示成「新加坡 → 台湾」
+alter table public.plans add column if not exists origin text not null default '';
+alter table public.plans drop constraint if exists plans_origin_length;
+alter table public.plans add constraint plans_origin_length check (char_length(origin) <= 120);
 
 -- 还没决定日期时，可以列几个可选的时间段：[{"start":"2027-02-01","end":"2027-02-07","note":"农历新年"}, …]
 alter table public.plans add column if not exists date_options jsonb not null default '[]'::jsonb;
