@@ -268,9 +268,9 @@ returns json language sql stable security definer set search_path = '' as $$
     'pending', not public.is_admin() and not exists (
       select 1 from public.user_groups ug join public.groups g on g.id = ug.group_id
       where ug.user_id = auth.uid() and not g.is_default),
-    'groups', coalesce((select json_agg(json_build_object('name', g.name, 'color', g.color) order by g.sort_order, g.name)
+    'groups', coalesce((select json_agg(json_build_object('name', g.name, 'color', g.color, 'logo_path', g.logo_path) order by g.sort_order, g.name)
                         from public.groups g where g.id in (select public.my_group_ids())), '[]'::json),
-    -- 网站用哪个分组的颜色和 logo：排在最前面、设了颜色（或 logo）的那个分组
+    -- 网站用哪个分组的颜色：排在最前面、设了颜色的那个分组（theme_logo 留着给旧网页用）
     'theme_color', (select g.color from public.groups g
                     where g.id in (select public.my_group_ids()) and g.color is not null
                     order by g.sort_order, g.name limit 1),

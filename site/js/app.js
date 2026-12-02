@@ -158,13 +158,18 @@
     try { localStorage.setItem(THEME_KEY, on ? "dark" : "light"); } catch (e) { /* 隐私模式读写不了也没关系 */ }
   }
   // 分组标签：用分组颜色的浅底 + 看得清的字
-  function groupBadge(name, color, extra = "") {
-    if (!isHex(color)) return `<span class="badge ${extra}">${esc(gName(name))}</span>`;
+  function groupBadge(name, color, extra = "", logo = null) {
+    const url = logoUrl(logo);
+    const icon = url ? `<img class="badge-logo" src="${esc(url)}" alt="" loading="lazy">` : "";
+    const cls = `badge${url ? " has-logo" : ""} ${extra}`;
+    if (!isHex(color)) return `<span class="${cls}">${icon}${esc(gName(name))}</span>`;
     const bg = darkMode() ? mix(color, "#13233a", 0.7) : mix(color, "#ffffff", 0.85);
     const fg = readable(color, bg, darkMode() ? "#ffffff" : "#000000");
-    return `<span class="badge ${extra}" style="background:${bg};color:${fg}">${esc(gName(name))}</span>`;
+    return `<span class="${cls}" style="background:${bg};color:${fg}">${icon}${esc(gName(name))}</span>`;
   }
   const groupDot = (color) => (isHex(color) ? `<span class="gdot" style="background:${color}"></span>` : "");
+  // 分组前面的小标记：有 logo 用 logo，没有就用颜色圆点
+  const groupMark = (g) => (logoUrl(g.logo_path) ? `<img class="gmark" src="${esc(logoUrl(g.logo_path))}" alt="" loading="lazy">` : groupDot(g.color));
   // 喜好气泡：同一个词永远是同一种颜色，不同的词颜色各不相同
   const BUBBLE_COLORS = ["#0ea5e9", "#16a34a", "#ea580c", "#db2777", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626", "#4f46e5", "#059669"];
   // 第 n 个气泡用第 n 种颜色，挨着的两个颜色一定不同；不给序号时按文字算（头像用）
@@ -359,7 +364,6 @@
     }
     return sb.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl;
   };
-  const defaultFavicon = $("link[rel=icon]")?.getAttribute("href");
   let theme = { color: null, logo: null };
   function applyTheme(color, logo) {
     theme = { color: isHex(color) ? color : null, logo: logo || null };
@@ -381,16 +385,7 @@
     }
     const meta = $("meta[name=theme-color]");
     if (meta) meta.content = theme.color || "#0ea5e9";
-    // logo：有分组 logo 就换掉飞机，浏览器标签页图标也一起换
-    const img = $("#brand-img"), svg = $(".brand-logo");
-    const url = logoUrl(theme.logo);
-    if (img) {
-      img.classList.toggle("hidden", !url);
-      if (url) img.src = url; else img.removeAttribute("src");
-    }
-    if (svg) svg.classList.toggle("hidden", !!url);
-    const fav = $("link[rel=icon]");
-    if (fav) { fav.href = url || defaultFavicon; fav.type = url ? "" : "image/svg+xml"; }
+    // 分组 logo 只用在页面里的分组标签上，不换网站 logo 和标签页图标
   }
 
   sb.auth.onAuthStateChange((event, s) => {
@@ -632,7 +627,7 @@
       <div class="spread">
         <div>
           <h1>${t("navPlans")}</h1>
-          <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => groupBadge(g.name, g.color)).join("")}</div>
+          <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => groupBadge(g.name, g.color, "", g.logo_path)).join("")}</div>
         </div>
         ${p.can_manage_plans ? `<a class="btn primary" href="#/new">${t("newPlan")}</a>` : ""}
       </div>
@@ -1171,7 +1166,7 @@
     }
     const groupBadges = (u) => u.group_ids.filter((g) => gById[g])
       .sort((a, b) => gById[a].sort_order - gById[b].sort_order)
-      .map((g) => groupBadge(gById[g].name, gById[g].color)).join("") || "—";
+      .map((g) => groupBadge(gById[g].name, gById[g].color, "", gById[g].logo_path)).join("") || "—";
 
     main.innerHTML = `
       <p><a href="#/plan/${id}">${t("backToPlan")}</a></p>
@@ -1183,7 +1178,7 @@
         <div class="table-wrap"><table>
           <thead><tr><th>${t("group")}</th><th>${t("permissions")}</th><th>${t("members")}</th><th>${t("setting")}</th></tr></thead>
           <tbody>${groups.map((g) => `
-            <tr><td>${groupBadge(g.name, g.color)}<div class="muted small">${esc(gDesc(g.name, g.description))}</div></td>
+            <tr><td>${groupBadge(g.name, g.color, "", g.logo_path)}<div class="muted small">${esc(gDesc(g.name, g.description))}</div></td>
               <td class="small">${g.can_manage_plans ? t("permManageAll") : g.can_edit_assigned ? t("permLeader") : g.can_comment ? t("permViewComment") : t("permViewOnly")}</td>
               <td>${users.filter((u) => u.group_ids.includes(g.id)).length}</td>
               <td><select data-g="${g.id}" ${g.can_manage_plans ? `disabled title="${esc(t("managerAlwaysSees"))}"` : ""}>
@@ -1301,7 +1296,7 @@
             <td><div class="checks">${groups.map((g) => {
               const locked = u.is_admin && g.id === adminGroupId; // 管理员自动在「管理」分组，不能取消
               return `<label class="inline"${locked ? ` title="${esc(t("adminLockedGroup"))}"` : ""}><input type="checkbox" value="${g.id}"
-                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${groupDot(g.color)}${esc(gName(g.name))}${locked ? " 🔒" : ""}</label>`;
+                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${groupMark(g)}${esc(gName(g.name))}${locked ? " 🔒" : ""}</label>`;
             }).join("")}
             </div></td>
           </tr>`).join("")}
@@ -1533,7 +1528,7 @@
       <div class="card">
         <div class="muted small">${t("email")}</div><div>${esc(session.user.email)}</div>
         <div class="muted small" style="margin-top:8px">${t("group")}</div>
-        <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => groupBadge(g.name, g.color)).join("") || "—"}</div>
+        <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => groupBadge(g.name, g.color, "", g.logo_path)).join("") || "—"}</div>
         <div class="muted small" style="margin-top:8px">${t("whatICanDo")}</div>
         <ul class="small" style="margin:.3rem 0 0">
           <li>${t("canView")}</li>
@@ -1678,7 +1673,7 @@
           <div>
             <h1 style="margin:0">${esc(name)}</h1>
             ${u.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}
-            ${mine ? me.perms.groups.map((g) => groupBadge(g.name, g.color)).join("") : ""}
+            ${mine ? me.perms.groups.map((g) => groupBadge(g.name, g.color, "", g.logo_path)).join("") : ""}
           </div>
           ${mine ? `<a class="btn sm" href="#/me" style="margin-left:auto">✏️ ${t("editProfile")}</a>` : ""}
         </div>
