@@ -314,7 +314,18 @@
   }
 
   const LOGO_BUCKET = "group-logos";
-  const logoUrl = (path) => (path ? sb.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl : "");
+  // 网站自带的分组图标（site/img/group-logos/*.svg），在数据库里记成「preset:图标名」
+  const PRESET_LOGOS = ["compass", "flag", "megaphone", "backpack", "family", "ticket", "hourglass",
+    "camera", "bus", "palm", "mountain", "food", "plane"];
+  const isPresetLogo = (path) => typeof path === "string" && path.startsWith("preset:");
+  const logoUrl = (path) => {
+    if (!path) return "";
+    if (isPresetLogo(path)) {
+      const name = path.slice(7);
+      return PRESET_LOGOS.includes(name) ? `img/group-logos/${name}.svg` : "";
+    }
+    return sb.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl;
+  };
   const defaultFavicon = $("link[rel=icon]")?.getAttribute("href");
   let theme = { color: null, logo: null };
   function applyTheme(color, logo) {
@@ -1304,6 +1315,10 @@
             <label class="btn sm">${t("uploadLogo")}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden data-logo-file></label>
             <button type="button" class="linkbtn danger small ${g?.logo_path ? "" : "hidden"}" data-nologo>${t("removeLogo")}</button>
           </div>
+          <div class="preset-logos" role="group" aria-label="${esc(t("presetLogos"))}">${PRESET_LOGOS.map((n) => `
+            <button type="button" class="preset-logo${g?.logo_path === "preset:" + n ? " on" : ""}" data-preset="${n}"
+              title="${esc(t("logo_" + n))}" aria-label="${esc(t("logo_" + n))}"><img src="img/group-logos/${n}.svg" alt=""></button>`).join("")}
+          </div>
         </div></td>
         <td><input type="number" name="sort_order" value="${g?.sort_order ?? 50}" style="width:70px"></td>
         <td>${g ? counts[g.id] || 0 : ""}</td>
@@ -1318,6 +1333,7 @@
       img.classList.toggle("hidden", !path);
       if (path) img.src = logoUrl(path); else img.removeAttribute("src");
       $("[data-nologo]", tr).classList.toggle("hidden", !path);
+      $$("[data-preset]", tr).forEach((b) => b.classList.toggle("on", path === "preset:" + b.dataset.preset));
     };
     const setColor = (tr, color) => {
       const input = $("[name=color]", tr);
@@ -1395,6 +1411,8 @@
       if (sw) { setColor(sw.closest("tr"), sw.dataset.swatch); return refresh(); }
       if (ev.target.closest("[data-nocolor]")) { setColor(ev.target.closest("tr"), null); return refresh(); }
       if (ev.target.closest("[data-nologo]")) { setLogo(ev.target.closest("tr"), null); return refresh(); }
+      const preset = ev.target.closest("[data-preset]");
+      if (preset) { setLogo(preset.closest("tr"), "preset:" + preset.dataset.preset); return refresh(); }
       const del = ev.target.closest("[data-del]");
       if (del) {
         const tr = del.closest("tr");
@@ -1432,7 +1450,7 @@
         toast(t("savedChanges", { n: changes.length }));
         // 删掉不再用的 logo 文件（换掉的、移除的、被删分组的、上传了却没用上的）
         const inUse = new Set($$("#gbody tr", box).filter((tr) => !tr.classList.contains("to-delete")).map(rowLogo).filter(Boolean));
-        const unused = [...new Set([...groups.map((g) => g.logo_path), ...uploaded])].filter((p) => p && !inUse.has(p));
+        const unused = [...new Set([...groups.map((g) => g.logo_path), ...uploaded])].filter((p) => p && !isPresetLogo(p) && !inUse.has(p)); // 自带图标不是上传的文件，不删
         if (unused.length) sb.storage.from(LOGO_BUCKET).remove(unused).catch(() => {});
         me = null; // 自己的权限可能变了
         await loadMe();

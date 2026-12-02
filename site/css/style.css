@@ -250,3 +250,10 @@ dialog.lightbox img { display: block; max-width: 96vw; max-height: 92vh; border-
 .lightbox-x { position: absolute; top: -14px; right: -14px; width: 36px; height: 36px; border: 0; border-radius: 50%;
   background: #fff; color: #111; font-size: 1.3rem; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
 @media (max-width: 600px) { .lightbox-x { top: 6px; right: 6px; } }
+
+/* 分组自带图标 */
+.preset-logos { display: grid; grid-template-columns: repeat(7, 26px); gap: 5px; }
+.preset-logo { width: 26px; height: 26px; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
+.preset-logo img { width: 100%; height: 100%; display: block; border-radius: 6px; }
+.preset-logo:hover { transform: scale(1.1); }
+.preset-logo.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--card) inset; }
