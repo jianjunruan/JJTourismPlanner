@@ -121,6 +121,9 @@
     google: (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`,
     amap: (q) => `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&src=jjtour&callnative=1`,
   };
+  const VIEW_KEY = "jj-tour-view";  // 计划页：详细 / 时间表
+  const getView = () => { try { return localStorage.getItem(VIEW_KEY) === "timetable" ? "timetable" : "detail"; } catch (e) { return "detail"; } };
+  const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 读写不了也没关系 */ } };
   const MAP_KEY = "jj-tour-map";   // 新行程段默认用上次选的地图
   const ORIGIN_KEY = "jj-tour-origin"; // 新建计划时，出发地点默认填上次用的
   const lastOrigin = () => { try { return localStorage.getItem(ORIGIN_KEY) || ""; } catch (e) { return ""; } };
@@ -897,6 +900,7 @@
         <div class="pre cbody">${esc(c.body)}</div>
       </div>`;
 
+    const view = getView();
     // 预算（仅供参考）
     const bCur = plan.budget_currency || "SGD";
     const bSuffix = plan.budget_per_person === false ? t("groupShort") : t("perPersonShort");
@@ -916,6 +920,19 @@
       }
       budgetHtml = `<div class="budget-box">💰 ${parts.join(" · ")} <span class="muted small">${t("forReference")}</span></div>`;
     }
+    // 集合时间 / 地点
+    const meetHtml = (s) => (s.meet_time || s.meet_point
+      ? `<div class="small meet">🚩 ${t("meetLabel")}${s.meet_time ? `<b>${esc(fmtTime(s.meet_time))}</b>` : ""}${s.meet_time && s.meet_point ? " · " : ""}${esc(s.meet_point || "")}</div>` : "");
+    // 时间表模式：一行一个，只有时间、去哪里、在哪里集合
+    const ttRow = (s) => {
+      return `<div class="tt-row${s.start_time ? "" : " tt-untimed"}">
+        <div class="tt-time">${s.start_time ? `${esc(fmtTime(s.start_time))}${s.end_time ? `<span class="tt-end">–${esc(fmtTime(s.end_time))}</span>` : ""}` : "—"}</div>
+        <div class="tt-main">
+          <button type="button" class="linkbtn tt-title" data-goto="${s.id}">${esc(s.title)}</button>
+          ${s.location ? `<div class="small"><a href="${MAPS[s.map_provider === "amap" ? "amap" : "google"](s.location)}" target="_blank" rel="noopener">📍 ${esc(s.location)}</a></div>` : ""}
+          ${meetHtml(s)}
+        </div></div>`;
+    };
     const segHtml = (s) => {
       const cs = bySeg[s.id] || [];
       const time = s.start_time ? `${fmtTime(s.start_time)}${s.end_time ? "–" + fmtTime(s.end_time) : ""}` : "";
@@ -933,6 +950,7 @@
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
             ${s.location ? `<div class="small">${mapLink(s.location, s.map_provider)}</div>` : ""}
             ${hasAmt(s.budget) ? `<div class="small seg-budget">💰 ${t("approx")} ${esc(money(s.budget))}</div>` : ""}
+            ${meetHtml(s)}
           </div>
           ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">${t("edit")}</button>
             <button class="btn sm danger" data-act="sdel">${t("delete")}</button></div>` : ""}
@@ -997,7 +1015,12 @@
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
-      ${days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
+      ${segments.length ? `<div class="view-switch" role="tablist" aria-label="${esc(t("viewMode"))}">
+        <button type="button" role="tab" data-view="detail" aria-selected="${view === "detail"}">📋 ${t("viewDetail")}</button>
+        <button type="button" role="tab" data-view="timetable" aria-selected="${view === "timetable"}">🕒 ${t("viewTimetable")}</button></div>` : ""}
+      ${view === "timetable"
+        ? `<div class="card timetable">${days.map((d) => `<section class="tt-day">${dayHead(d.key, d.items)}${d.items.map(ttRow).join("")}</section>`).join("")}</div>`
+        : days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
     const reload = () => viewPlan(id);
     const vb = $("#visa-btn");
@@ -1032,6 +1055,10 @@
             <a class="small map-test" target="_blank" rel="noopener" href="#">${t("mapPreview")}</a>
           </div>
           <label>${t("details")}</label>
+          <div class="grid2">
+            <div><label>🚩 ${t("meetTime")}</label><input name="meet_time" type="time" value="${esc(fmtTime(v.meet_time))}"></div>
+            <div><label>🚩 ${t("meetPoint")}</label><input name="meet_point" type="text" maxlength="120" value="${esc(v.meet_point || "")}" placeholder="${esc(t("meetPointPh"))}"></div>
+          </div>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           ${perm.can_manage ? `<label>💰 ${t("segBudget", { c: bCur, b: plan.budget_per_person === false ? t("wholeGroup") : t("perPerson") })}</label>
           <input name="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(v.budget) ? esc(String(Number(v.budget))) : ""}" placeholder="${esc(t("segBudgetPh"))}">` : ""}
@@ -1135,6 +1162,8 @@
         if (cs && !safeUrl(cs)) return toast(t("coverBad"), true);
         // 数据库还没加这几栏、也没填时不发
         if (cu || cc || cs || (s && "cover_url" in s)) Object.assign(row, { cover_url: cu, cover_credit: cc, cover_source: cs });
+        const mt = f.meet_time.value || null, mp = f.meet_point.value.trim();
+        if (mt || mp || (s && "meet_point" in s)) Object.assign(row, { meet_time: mt, meet_point: mp });
         if (uploading) return toast(t("photoWait"), true);
         // 同样：没用图片功能、数据库也还没有这一栏时不发
         if (photos.length || startPhotos.length || (s && "photos" in s)) row.photos = photos;
@@ -1154,6 +1183,15 @@
     if (perm.can_edit) $("#add-seg").onclick = () => segForm(null, $("#seg-form-top"));
 
     main.onclick = async (ev) => {
+      const vs = ev.target.closest("[data-view]");
+      if (vs) { setView(vs.dataset.view); return reload(); }
+      const go2 = ev.target.closest("[data-goto]");
+      if (go2) {
+        setView("detail"); await reload();
+        const el = document.getElementById("seg-" + go2.dataset.goto);
+        if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+        return;
+      }
       const ph = ev.target.closest("[data-photo]");
       if (ph) return openPhoto(ph.dataset.photo, ph.getAttribute("aria-label"));
       const btn = ev.target.closest("[data-act]");

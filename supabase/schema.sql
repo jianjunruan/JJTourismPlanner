@@ -175,6 +175,11 @@ alter table public.segments add constraint segments_budget_ok check (budget is n
 alter table public.segments add column if not exists cover_url text not null default '';
 alter table public.segments add column if not exists cover_credit text not null default '';
 alter table public.segments add column if not exists cover_source text not null default '';
+-- 集合时间和集合地点（时间表模式里显示，方便大家知道几点在哪里集合）
+alter table public.segments add column if not exists meet_time time;
+alter table public.segments add column if not exists meet_point text not null default '';
+alter table public.segments drop constraint if exists segments_meet_point_length;
+alter table public.segments add constraint segments_meet_point_length check (char_length(meet_point) <= 120);
 alter table public.segments drop constraint if exists segments_cover_ok;
 alter table public.segments add constraint segments_cover_ok check (
   (cover_url = '' or (cover_url ~ '^https://[^\s<>"]+$' and char_length(cover_url) <= 500))

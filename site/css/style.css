@@ -288,3 +288,22 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 @media (max-width: 600px) { .seg-cover img { height: 170px; } }
 .cover-edit { margin-top: 12px; }
 .cover-edit summary { cursor: pointer; font-weight: 600; }
+
+/* 计划页：详细 / 时间表 切换 */
+.view-switch { display: inline-flex; margin: 14px 0 4px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.view-switch button { border: 0; background: none; padding: 7px 14px; cursor: pointer; color: var(--text); font: inherit; }
+.view-switch button[aria-selected="true"] { background: var(--accent); color: var(--on-brand); font-weight: 600; }
+/* 时间表模式 */
+.timetable { padding-top: 6px; }
+.tt-day + .tt-day { margin-top: 18px; }
+.tt-row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.tt-row:last-child { border-bottom: 0; }
+.tt-time { font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tt-untimed .tt-time { color: var(--muted); font-weight: 400; }
+.tt-title { font-weight: 600; text-align: left; padding: 0; color: var(--text); }
+.tt-title:hover { text-decoration: underline; }
+.meet { color: #b45309; }
+:root[data-theme="dark"] .meet { color: #fbbf24; }
+.seg.flash { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow .3s; }
+@media (max-width: 600px) { .tt-row { grid-template-columns: 62px 1fr; gap: 8px; } .tt-end { display: block; font-weight: 400; font-size: .85em; color: var(--muted); } }
+@media print { .topbar, .footer, .view-switch, #add-seg, .seg-actions { display: none !important; } }
