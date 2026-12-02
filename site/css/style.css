@@ -206,3 +206,5 @@ tr.to-delete .del-badge { display: inline-block; }
 a.badge { text-decoration: none; }
 .comment-head a.author { font-weight: 700; color: var(--text); text-decoration: none; }
 .comment-head a.author:hover { color: var(--brand); text-decoration: underline; }
+.ok-text { color: var(--ok); }
+.error-text { color: var(--danger); }
