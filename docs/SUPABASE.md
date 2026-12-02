@@ -45,6 +45,11 @@
 3. 提交并推送。
 
 ## 5. 发布到 GitHub Pages
+有两种方式，都可以：
+- **从分支发布（Deploy from a branch，master / root）**：根目录的 `index.html` 会自动跳转到网站，
+  实际地址是 `https://<你的用户名>.github.io/JJTourismPlanner/site/`。
+- **GitHub Actions（推荐，网址更短）**：
+
 1. GitHub 仓库 → **Settings → Pages → Build and deployment → Source** 选 **GitHub Actions**。
 2. 推送到 `master`（或 `main`）后，[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) 会自动把 `site/` 发布出去，
    一两分钟后网站就在 `https://<你的用户名>.github.io/JJTourismPlanner/`。也可以在 **Actions** 页面手动运行。
