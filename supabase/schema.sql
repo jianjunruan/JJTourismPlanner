@@ -25,6 +25,19 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- 个人资料：简介和喜好（喜好是一个个短标签，网页上显示成彩色气泡）。
+alter table public.profiles add column if not exists bio text not null default '';
+alter table public.profiles drop constraint if exists profiles_bio_length;
+alter table public.profiles add constraint profiles_bio_length check (char_length(bio) <= 500);
+alter table public.profiles add column if not exists interests text[] not null default '{}';
+create or replace function public.interests_ok(a text[])
+returns boolean language sql immutable set search_path = '' as $$
+  select cardinality(a) <= 20
+     and coalesce((select bool_and(x is not null and char_length(btrim(x)) between 1 and 20) from unnest(a) x), true);
+$$;
+alter table public.profiles drop constraint if exists profiles_interests_ok;
+alter table public.profiles add constraint profiles_interests_ok check (public.interests_ok(interests));
+
 -- 账户分组。权限是几个开关，可以自己加新的分组（例如「导游」「司机」「家属」「访客」）。
 create table if not exists public.groups (
   id uuid primary key default gen_random_uuid(),
@@ -513,7 +526,7 @@ create policy comments_delete on public.comments for delete to authenticated
 revoke all on public.profiles, public.groups, public.user_groups, public.plans, public.plan_access,
   public.plan_leaders, public.segments, public.comments from anon, authenticated;
 grant select on public.profiles to authenticated;
-grant update (display_name) on public.profiles to authenticated;   -- 自己不能把自己设成管理员
+grant update (display_name, bio, interests) on public.profiles to authenticated;   -- 只能改自己的资料，不能把自己设成管理员
 grant select, insert, update, delete on public.groups, public.user_groups, public.plans, public.plan_access,
   public.plan_leaders, public.segments, public.comments to authenticated;
 

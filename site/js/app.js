@@ -109,6 +109,20 @@
     return `<span class="badge ${extra}" style="background:${bg};color:${fg}">${esc(gName(name))}</span>`;
   }
   const groupDot = (color) => (isHex(color) ? `<span class="gdot" style="background:${color}"></span>` : "");
+  // 喜好气泡：同一个词永远是同一种颜色，不同的词颜色各不相同
+  const BUBBLE_COLORS = ["#0ea5e9", "#16a34a", "#ea580c", "#db2777", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626", "#4f46e5", "#059669"];
+  // 第 n 个气泡用第 n 种颜色，挨着的两个颜色一定不同；不给序号时按文字算（头像用）
+  function interestColor(text, index) {
+    let h = 0;
+    for (const ch of String(text).toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    const c = BUBBLE_COLORS[(index ?? h) % BUBBLE_COLORS.length];
+    const bg = darkMode() ? mix(c, "#13233a", 0.7) : mix(c, "#ffffff", 0.84);
+    return { bg, fg: readable(c, bg, darkMode() ? "#ffffff" : "#000000") };
+  }
+  const interestChip = (text, index, extra = "") => {
+    const { bg, fg } = interestColor(text, index);
+    return `<span class="chip" style="background:${bg};color:${fg}">${esc(text)}${extra}</span>`;
+  };
   const PRESET_COLORS = ["#0369a1", "#0891b2", "#16a34a", "#ea580c", "#dc2626", "#db2777", "#7c3aed", "#a16207", "#64748b"];
 
   const siteUrl = () => location.origin + location.pathname;
@@ -243,7 +257,7 @@
   async function loadMe() {
     if (me && meFor === session.user.id) return me;
     const [profile, perms] = await Promise.all([
-      q(sb.from("profiles").select("id, display_name, is_admin").eq("id", session.user.id).maybeSingle()),
+      q(sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle()),
       q(sb.rpc("my_permissions")),
     ]);
     me = { ...(profile || { id: session.user.id, display_name: "" }), perms };
@@ -306,6 +320,7 @@
       if (a === "new") { renderNav("plans"); return viewPlanForm(null); }
       if (a === "admin") { renderNav("admin"); return viewAdmin(b === "groups" ? "groups" : "users"); }
       if (a === "me") { renderNav("me"); return viewMe(); }
+      if (a === "user" && isUuid(b)) { renderNav(b === me.id ? "me" : "plans"); return viewUser(b); }
       renderNav("plans");
       return viewPlans();
     } catch (e) {
@@ -561,7 +576,7 @@
 
     const commentHtml = (c) => `
       <div class="comment" data-cid="${c.id}">
-        <div class="comment-head"><b>${esc(c.author?.display_name || t("deletedUser"))}</b>
+        <div class="comment-head">${c.author ? `<a class="author" href="#/user/${c.user_id}">${esc(c.author.display_name || t("noName"))}</a>` : `<b>${esc(t("deletedUser"))}</b>`}
           <span>${fmtDateTime(c.created_at)}${c.updated_at && c.updated_at !== c.created_at && new Date(c.updated_at) - new Date(c.created_at) > 1000 ? t("edited") : ""}</span>
           ${c.user_id === me.id ? `<button class="linkbtn small" data-act="cedit">${t("edit")}</button>` : ""}
           ${c.user_id === me.id || perm.can_edit ? `<button class="linkbtn danger small" data-act="cdel">${t("delete")}</button>` : ""}
@@ -608,7 +623,7 @@
           <div>
             <h1>${esc(plan.title)}</h1>
             <div class="muted">${esc(fmtRange(plan.start_date, plan.end_date))}${plan.destination ? " · " + esc(plan.destination) : ""}</div>
-            ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<span class="badge">${esc(l.profile?.display_name || "?")}</span>`).join("")}</div>` : ""}
+            ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<a class="badge" href="#/user/${l.user_id}">${esc(l.profile?.display_name || "?")}</a>`).join("")}</div>` : ""}
           </div>
           ${perm.can_manage ? `<div class="row">
             <a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
@@ -1132,10 +1147,24 @@
         </ul>
       </div>
       <div class="card">
-        <h2 style="margin-top:0">${t("displayName")}</h2>
-        <form id="fname" class="row">
-          <input id="dname" type="text" maxlength="60" required value="${esc(me.display_name)}" style="flex:1;min-width:180px">
-          <button class="btn primary" type="submit">${t("save")}</button>
+        <div class="spread">
+          <h2 style="margin-top:0">${t("profile")}</h2>
+          <a class="small" href="#/user/${me.id}">${t("viewMyProfile")}</a>
+        </div>
+        <form id="fprofile">
+          <label for="dname">${t("displayName")}</label>
+          <input id="dname" type="text" maxlength="60" required value="${esc(me.display_name)}">
+          <label for="bio">${t("bio")}</label>
+          <textarea id="bio" maxlength="500" rows="4" placeholder="${esc(t("bioPh"))}">${esc(me.bio || "")}</textarea>
+          <div class="muted small" id="bio-count" style="text-align:right"></div>
+          <label for="interest-input">${t("interests")}</label>
+          <div class="chips" id="chips"></div>
+          <div class="row" style="margin-top:8px">
+            <input id="interest-input" type="text" maxlength="200" placeholder="${esc(t("interestsPh"))}" style="flex:1;min-width:160px">
+            <button class="btn" type="button" id="add-interest">＋ ${t("addInterest")}</button>
+          </div>
+          <div class="muted small" style="margin-top:4px">${t("interestsHint")}</div>
+          <button class="btn primary" type="submit" style="margin-top:14px">${t("saveProfile")}</button>
         </form>
       </div>
       <div class="card">
@@ -1148,14 +1177,51 @@
           <button class="btn primary" type="submit" style="margin-top:12px">${t("changePassword")}</button>
         </form>
       </div>`;
-    $("#fname").onsubmit = async (ev) => {
+    // 喜好：一个个气泡，× 删除；输入框按回车或点「添加」加一个
+    let interests = Array.isArray(me.interests) ? [...me.interests] : [];
+    const paintChips = () => {
+      $("#chips").innerHTML = interests.length
+        ? interests.map((x, i) => interestChip(x, i, `<button type="button" class="chip-x" data-rm="${i}" aria-label="${esc(t("removeInterest", { x }))}">×</button>`)).join("")
+        : `<span class="muted small">${t("noInterestsYet")}</span>`;
+    };
+    const addInterest = () => {
+      const input = $("#interest-input");
+      // 可以一次输入好几个，用逗号、顿号分开
+      const parts = input.value.split(/[,，、;；\n]/).map((x) => x.trim()).filter(Boolean);
+      for (const x of parts) {
+        if ([...x].length > 20) { toast(t("interestTooLong"), true); continue; }
+        if (interests.some((y) => y.toLowerCase() === x.toLowerCase())) continue;
+        if (interests.length >= 20) { toast(t("interestsMax"), true); break; }
+        interests.push(x);
+      }
+      input.value = "";
+      paintChips();
+      input.focus();
+    };
+    const paintCount = () => ($("#bio-count").textContent = `${[...$("#bio").value].length} / 500`);
+    paintChips();
+    paintCount();
+    $("#bio").oninput = paintCount;
+    $("#add-interest").onclick = addInterest;
+    $("#interest-input").onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); addInterest(); }
+    };
+    $("#chips").onclick = (e) => {
+      const b = e.target.closest("[data-rm]");
+      if (b) { interests.splice(Number(b.dataset.rm), 1); paintChips(); }
+    };
+    $("#fprofile").onsubmit = async (ev) => {
       ev.preventDefault();
+      if ($("#interest-input").value.trim()) addInterest(); // 输入框里还有没加进去的，也一起加上
+      const row = { display_name: $("#dname").value.trim(), bio: $("#bio").value.trim(), interests };
+      const btn = $("button[type=submit]", ev.target);
+      busy(btn, true);
       try {
-        await q(sb.from("profiles").update({ display_name: $("#dname").value.trim() }).eq("id", me.id));
-        me.display_name = $("#dname").value.trim();
+        await q(sb.from("profiles").update(row).eq("id", me.id));
+        Object.assign(me, row);
         renderNav("me");
         toast(t("saved"));
-      } catch (e) { fail(e); }
+      } catch (e) { fail(e); } finally { busy(btn, false); }
     };
     $("#fpw").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -1165,5 +1231,33 @@
       ev.target.reset();
       toast(t("pwChanged"));
     };
+  }
+
+  // ───────── 个人资料页（登录的人都能看） ─────────
+  async function viewUser(id) {
+    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+    const u = await q(sb.from("profiles").select("*").eq("id", id).maybeSingle());
+    if (!u) return (main.innerHTML = `<div class="notice error">${t("userNotFound")}</div>`);
+    const name = u.display_name || t("noName");
+    const interests = Array.isArray(u.interests) ? u.interests : [];
+    const mine = u.id === me.id;
+    main.innerHTML = `
+      <p><button type="button" class="linkbtn" id="back">${t("back")}</button></p>
+      <div class="card profile-card">
+        <div class="profile-head">
+          <div class="avatar" style="background:${interestColor(name).bg};color:${interestColor(name).fg}" aria-hidden="true">${esc([...name][0] || "?")}</div>
+          <div>
+            <h1 style="margin:0">${esc(name)}</h1>
+            ${u.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}
+            ${mine ? me.perms.groups.map((g) => groupBadge(g.name, g.color)).join("") : ""}
+          </div>
+          ${mine ? `<a class="btn sm" href="#/me" style="margin-left:auto">✏️ ${t("editProfile")}</a>` : ""}
+        </div>
+        <h2>${t("bio")}</h2>
+        ${u.bio ? `<p class="pre" style="margin:0">${esc(u.bio)}</p>` : `<p class="muted" style="margin:0">${t("noBio")}</p>`}
+        <h2>${t("interests")}</h2>
+        <div class="chips">${interests.length ? interests.map((x, i) => interestChip(x, i)).join("") : `<span class="muted">${t("noInterests")}</span>`}</div>
+      </div>`;
+    $("#back").onclick = () => (history.length > 1 ? history.back() : go("#/"));
   }
 })();
