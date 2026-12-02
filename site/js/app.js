@@ -770,6 +770,9 @@
       q(sb.from("groups").select("*").order("sort_order").order("name")),
       q(sb.rpc("admin_list_users")),
     ]);
+    // 和数据库 admin_group_id() 同样的选法
+    const adminGroupId = (groups.filter((g) => g.can_manage_plans)
+      .sort((a, b) => (b.name === "管理") - (a.name === "管理") || a.sort_order - b.sort_order)[0] || {}).id;
     const pending = users.filter((u) => !u.is_admin && u.group_ids.every((g) => groups.find((x) => x.id === g)?.is_default));
     box.innerHTML = `
       ${pending.length ? `<div class="notice">有 ${pending.length} 个账号还在默认分组里（等待分配）：${pending.map((u) => esc(u.display_name || u.email)).join("、")}</div>` : ""}
@@ -782,8 +785,11 @@
             <td><b>${esc(u.display_name || "（未填名字）")}</b>${u.id === me.id ? ` <span class="badge gray">我</span>` : ""}
               <div class="muted small">${esc(u.email)}</div>
               <div class="muted small">注册 ${fmtDateTime(u.created_at)}${u.last_sign_in_at ? ` · 最近登录 ${fmtDateTime(u.last_sign_in_at)}` : " · 未登录过（可能还没确认邮箱）"}</div></td>
-            <td><div class="checks">${groups.map((g) => `
-              <label class="inline"><input type="checkbox" value="${g.id}" ${u.group_ids.includes(g.id) ? "checked" : ""}>${esc(g.name)}</label>`).join("")}
+            <td><div class="checks">${groups.map((g) => {
+              const locked = u.is_admin && g.id === adminGroupId; // 管理员自动在「管理」分组，不能取消
+              return `<label class="inline"${locked ? ` title="管理员自动属于这个分组"` : ""}><input type="checkbox" value="${g.id}"
+                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(g.name)}${locked ? " 🔒" : ""}</label>`;
+            }).join("")}
             </div></td>
             <td><button class="btn sm primary" data-save disabled>保存</button></td>
           </tr>`).join("")}

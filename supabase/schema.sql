@@ -240,12 +240,43 @@ begin
   insert into public.user_groups (user_id, group_id)
     select target, g from unnest(coalesce(new_group_ids, '{}')) g
     on conflict do nothing;
+  -- 管理员永远在「管理」分组里，不能被移出。
+  insert into public.user_groups (user_id, group_id)
+    select p.id, public.admin_group_id() from public.profiles p
+    where p.id = target and p.is_admin and public.admin_group_id() is not null
+    on conflict do nothing;
 end;
 $$;
 
 -- 管理员只能在 Supabase 后台设置（SQL Editor 或 Table Editor → profiles → is_admin），网站上不能改。
 -- 以前的版本有网站用的 admin_set_admin()，这里删掉。
 drop function if exists public.admin_set_admin(uuid, boolean);
+
+-- 管理员自动属于的分组：名为「管理」的分组；没有的话就用排在最前面的「管理计划」类分组。
+create or replace function public.admin_group_id()
+returns uuid language sql stable security definer set search_path = '' as $$
+  select id from public.groups where can_manage_plans
+  order by (name = '管理') desc, sort_order, created_at limit 1;
+$$;
+
+-- 在 Supabase 后台把 is_admin 改成 true 时，自动加入「管理」分组，并离开「待审核」这类新注册默认分组。
+-- （改回 false 时不会自动移出，需要的话在管理后台取消勾选。）
+create or replace function public.profiles_admin_joins_group()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.is_admin and (tg_op = 'INSERT' or not old.is_admin) and public.admin_group_id() is not null then
+    insert into public.user_groups (user_id, group_id) values (new.id, public.admin_group_id())
+    on conflict do nothing;
+    -- 不再需要「待审核」之类的新注册默认分组
+    delete from public.user_groups ug using public.groups g
+    where ug.user_id = new.id and g.id = ug.group_id and g.is_default and not g.can_manage_plans;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists profiles_admin_joins_group on public.profiles;
+create trigger profiles_admin_joins_group after insert or update of is_admin on public.profiles
+  for each row execute function public.profiles_admin_joins_group();
 
 -- 设置一个计划的可见范围和领队（整组替换，一次保存）。
 -- entries: [{"group_id": "...", "effect": "allow"}, {"user_id": "...", "effect": "deny"}, ...]
@@ -446,6 +477,15 @@ select * from (values
   ('待审核', '新注册的账号，管理员分配分组前什么都看不到',     false, false, false, true,  90)
 ) v(name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order)
 where not exists (select 1 from public.groups);
+
+-- 已经是管理员的账号补加进「管理」分组。
+insert into public.user_groups (user_id, group_id)
+select p.id, public.admin_group_id() from public.profiles p
+where p.is_admin and public.admin_group_id() is not null
+on conflict do nothing;
+delete from public.user_groups ug using public.groups g, public.profiles p
+where p.id = ug.user_id and p.is_admin and g.id = ug.group_id and g.is_default and not g.can_manage_plans
+  and public.admin_group_id() is not null;
 
 -- 以前就注册过的账号补建 profile。
 insert into public.profiles (id, display_name)
