@@ -1096,6 +1096,7 @@
     main.innerHTML = `
       <p><a href="#/">${t("allPlans")}</a></p>
       <div class="card">
+        <div class="plan-head${planBg ? " has-bg" : ""}"${planBg ? ` style="--plan-bg:${esc(cssUrl(planBg))}"` : ""}>
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
@@ -1110,8 +1111,8 @@
             <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a>` : ""}</div>` : ""}
         </div>
         ${budgetHtml}
-        ${planBg ? `<div class="desc-bg" style="--plan-bg:${esc(cssUrl(planBg))}">${plan.description ? `<div class="pre">${linkify(plan.description)}</div>` : ""}</div>`
-          : plan.description ? `<div class="pre" style="margin-top:10px">${linkify(plan.description)}</div>` : ""}
+        </div>
+        ${plan.description ? `<div class="pre" style="margin-top:12px">${linkify(plan.description)}</div>` : ""}
       </div>
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
