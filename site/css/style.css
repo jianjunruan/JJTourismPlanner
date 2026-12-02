@@ -319,11 +319,13 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 
 /* 时间表备注 */
 .tt-note { color: var(--muted); }
-/* 计划背景图：做简介的底，叠一层半透明底色让文字看得清 */
-.desc-bg { margin-top: 12px; padding: 14px 16px; min-height: 140px; border-radius: 12px;
-  background: linear-gradient(rgb(255 255 255 / .74), rgb(255 255 255 / .74)), var(--plan-bg) center / cover no-repeat; }
-:root[data-theme="dark"] .desc-bg { background: linear-gradient(rgb(19 35 58 / .78), rgb(19 35 58 / .78)), var(--plan-bg) center / cover no-repeat; }
-.desc-bg .pre { text-shadow: 0 0 6px var(--card); }
+/* 计划背景图：做标题区（标题、日期、领队、按钮、预算）的底，叠一层半透明底色让文字看得清 */
+.plan-head.has-bg { margin: -16px -16px 0; padding: 16px; border-radius: var(--radius) var(--radius) 0 0;
+  background: linear-gradient(rgb(255 255 255 / .62), rgb(255 255 255 / .82)), var(--plan-bg) center / cover no-repeat; }
+:root[data-theme="dark"] .plan-head.has-bg { background: linear-gradient(rgb(19 35 58 / .62), rgb(19 35 58 / .85)), var(--plan-bg) center / cover no-repeat; }
+.plan-head.has-bg h1 { text-shadow: 0 1px 8px var(--card), 0 0 2px var(--card); }
+.plan-head.has-bg .muted, .plan-head.has-bg .small { text-shadow: 0 0 4px var(--card); }
+.plan-head.has-bg .budget-box { background: color-mix(in srgb, var(--brand-soft) 88%, transparent); }
 /* 右下角回到顶部 */
 .to-top { position: fixed; right: 18px; bottom: 22px; z-index: 50; width: 46px; height: 46px; border-radius: 50%; border: 0;
   background: var(--accent); color: var(--on-brand); font-size: 1.4rem; line-height: 1; cursor: pointer;
