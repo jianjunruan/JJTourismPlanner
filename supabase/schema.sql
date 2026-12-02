@@ -82,6 +82,29 @@ create table if not exists public.plans (
   constraint plans_dates check (start_date is null or end_date is null or end_date >= start_date)
 );
 
+-- 还没决定日期时，可以列几个可选的时间段：[{"start":"2027-02-01","end":"2027-02-07","note":"农历新年"}, …]
+alter table public.plans add column if not exists date_options jsonb not null default '[]'::jsonb;
+create or replace function public.date_options_ok(o jsonb)
+returns boolean language plpgsql immutable set search_path = '' as $$
+declare e jsonb;
+begin
+  if jsonb_typeof(o) <> 'array' or jsonb_array_length(o) > 10 then return false; end if;
+  for e in select * from jsonb_array_elements(o) loop
+    if jsonb_typeof(e) <> 'object'
+       or coalesce(e->>'start', '') !~ '^\d{4}-\d{2}-\d{2}$' or coalesce(e->>'end', '') !~ '^\d{4}-\d{2}-\d{2}$'
+       or (e->>'end')::date < (e->>'start')::date
+       or char_length(coalesce(e->>'note', '')) > 60 then
+      return false;
+    end if;
+  end loop;
+  return true;
+exception when others then
+  return false;   -- 例如 2027-02-30 这种不存在的日期
+end;
+$$;
+alter table public.plans drop constraint if exists plans_date_options_ok;
+alter table public.plans add constraint plans_date_options_ok check (public.date_options_ok(date_options));
+
 -- 计划的可见范围：每行是「某个分组」或「某个用户」的「允许 / 禁止」。
 create table if not exists public.plan_access (
   id uuid primary key default gen_random_uuid(),
@@ -537,7 +560,8 @@ grant execute on function
   public.can_comment_plan(uuid), public.plan_of_segment(uuid), public.my_permissions(), public.plan_permissions(uuid),
   public.admin_list_users(), public.admin_set_user_groups(uuid, uuid[]),
   public.set_plan_access(uuid, jsonb, uuid[]), public.admin_save_user_groups(jsonb), public.admin_save_groups(jsonb),
-  public.interests_ok(text[])   -- 保存喜好时数据库要用它检查（Supabase 关了自动开放时必须明确授权）
+  public.interests_ok(text[]),  -- 保存喜好时数据库要用它检查（Supabase 关了自动开放时必须明确授权）
+  public.date_options_ok(jsonb)  -- 保存计划的可选时间段时用
 to authenticated;
 
 -- 分组 logo：公开的 Storage 桶 group-logos（PNG / JPG / WebP / SVG，最大 1 MB）。
