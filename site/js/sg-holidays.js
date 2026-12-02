@@ -3,6 +3,7 @@
 //   公共假期：https://www.mom.gov.sg/employment-practices/public-holidays
 //   学校假期：https://www.moe.gov.sg/calendar
 // inLieu: true 表示假期碰上星期日，顺延到星期一的补假。
+// tentative: true 表示 MOM 写着「Subject to confirmation」（日期还要等确认），网页上会显示「待确认」。
 window.SG_HOLIDAYS = {
   updated: "2026-12-02",
   public: [
@@ -13,7 +14,7 @@ window.SG_HOLIDAYS = {
     { date: "2026-03-21", zh: "开斋节", en: "Hari Raya Puasa" },
     { date: "2026-04-03", zh: "耶稣受难日", en: "Good Friday" },
     { date: "2026-05-01", zh: "劳动节", en: "Labour Day" },
-    { date: "2026-05-27", zh: "哈芝节", en: "Hari Raya Haji" },
+    { date: "2026-05-27", zh: "哈芝节", en: "Hari Raya Haji", tentative: true },
     { date: "2026-05-31", zh: "卫塞节", en: "Vesak Day" },
     { date: "2026-06-01", zh: "卫塞节补假", en: "Vesak Day (in lieu)", inLieu: true },
     { date: "2026-08-09", zh: "国庆日", en: "National Day" },
@@ -54,7 +55,7 @@ window.JJHolidays = (() => {
   const data = window.SG_HOLIDAYS || { public: [], school: [] };
   const byDate = new Map(data.public.map((h) => [h.date, h]));
   const lang = () => (window.JJI18n && window.JJI18n.lang === "en" ? "en" : "zh");
-  const name = (h) => (h ? h[lang()] || h.zh : "");
+  const name = (h) => (h ? (h[lang()] || h.zh) + (h.tentative ? (lang() === "en" ? " (to be confirmed)" : "（待确认）") : "") : "");
   // 不带「补假」的节日名（列出一段日期包含哪些节日时用）
   const baseName = (h) => name(h).replace(/补假$/, "").replace(/\s*\(in lieu\)$/, "");
   const on = (d) => ({ ph: byDate.get(d) || null, school: data.school.find((s) => d >= s.start && d <= s.end) || null });
