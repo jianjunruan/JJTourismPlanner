@@ -127,6 +127,21 @@
   // 「新加坡 → 台湾」；只填了一个时就只显示那一个
   const routeText = (x) => x.origin && x.destination ? `${x.origin} → ${x.destination}`
     : x.destination || (x.origin ? t("fromOrigin", { o: x.origin }) : "");
+  // ───────── 预算 ─────────
+  const CURRENCIES = ["SGD", "TWD", "MYR", "CNY", "HKD", "JPY", "KRW", "THB", "USD", "EUR", "GBP", "AUD"];
+  const CUR_SIGN = { SGD: "S$", TWD: "NT$", MYR: "RM", CNY: "¥", HKD: "HK$", JPY: "JP¥", KRW: "₩", THB: "฿", USD: "US$", EUR: "€", GBP: "£", AUD: "A$" };
+  const hasAmt = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const fmtMoney = (v, cur) => {
+    const n = Number(v);
+    const num = new Intl.NumberFormat(I18N.locale(), { maximumFractionDigits: Number.isInteger(n) ? 0 : 2, minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
+    return (CUR_SIGN[cur] || (cur || "") + " ") + num;
+  };
+  // 「2,000」「2000.5」→ 数字；空的 → null；不对 → NaN
+  const parseAmt = (str) => {
+    const x = String(str || "").replace(/[,\s]/g, "");
+    if (!x) return null;
+    return /^\d+(\.\d{1,2})?$/.test(x) && Number(x) < 1e10 ? Number(x) : NaN;
+  };
   const lastMap = () => { try { return localStorage.getItem(MAP_KEY) === "amap" ? "amap" : "google"; } catch (e) { return "google"; } };
   // 地点链接：用这个行程段选的地图打开，旁边一个小链接可以换另一个地图
   const mapLink = (place, provider = "google") => {
@@ -685,6 +700,16 @@
           <label for="acard">🛬 ${t("arrivalCard")}</label>
           <input id="acard" type="text" inputmode="url" autocomplete="off" maxlength="500" value="${esc(plan.arrival_card_url || "")}" placeholder="https://…">
           <div class="muted small">${t("arrivalCardHint")}</div>
+          <label for="budget">💰 ${t("budgetTotal")}</label>
+          <div class="budget-row">
+            <select id="budget-cur" aria-label="${esc(t("currency"))}">${CURRENCIES.map((c) =>
+              `<option value="${c}" ${(plan.budget_currency || "SGD") === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+            <input id="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(plan.budget_total) ? esc(String(Number(plan.budget_total))) : ""}" placeholder="${esc(t("budgetPh"))}">
+            <select id="budget-basis" aria-label="${esc(t("budgetBasis"))}">
+              <option value="person" ${plan.budget_per_person === false ? "" : "selected"}>${t("perPerson")}</option>
+              <option value="group" ${plan.budget_per_person === false ? "selected" : ""}>${t("wholeGroup")}</option></select>
+          </div>
+          <div class="muted small">${t("budgetHint")}</div>
           <div class="row" style="margin-top:14px">
             <button class="btn primary" type="submit">${id ? t("save") : t("create")}</button>
             ${id ? `<button class="btn danger" type="button" id="del">${t("deletePlan")}</button>` : ""}
@@ -790,6 +815,11 @@
       if (origin || (id && "origin" in plan)) row.origin = origin;
       const visa = $("#visa").value.trim();
       if (visa || (id && "visa_info" in plan)) row.visa_info = visa;
+      const budget = parseAmt($("#budget").value);
+      if (Number.isNaN(budget)) return toast(t("budgetBad"), true);
+      const cur = $("#budget-cur").value, perPerson = $("#budget-basis").value !== "group";
+      // 和别的新栏一样：没用预算、数据库也还没有这几栏时不发
+      if (budget !== null || cur !== "SGD" || !perPerson || (id && "budget_total" in plan)) Object.assign(row, { budget_total: budget, budget_currency: cur, budget_per_person: perPerson });
       let acard = $("#acard").value.trim();
       if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
       if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
@@ -866,6 +896,25 @@
         <div class="pre cbody">${esc(c.body)}</div>
       </div>`;
 
+    // 预算（仅供参考）
+    const bCur = plan.budget_currency || "SGD";
+    const bSuffix = plan.budget_per_person === false ? t("groupShort") : t("perPersonShort");
+    const money = (v) => `${fmtMoney(v, bCur)}${bSuffix}`;
+    const sumBudget = (list) => list.filter((x) => hasAmt(x.budget)).reduce((a, x) => a + Number(x.budget), 0);
+    const segBudgetCount = segments.filter((x) => hasAmt(x.budget)).length;
+    const segTotal = sumBudget(segments);
+    let budgetHtml = "";
+    if (hasAmt(plan.budget_total) || segBudgetCount) {
+      const parts = [];
+      if (hasAmt(plan.budget_total)) parts.push(`<b>${t("budgetTotal")}</b> ${t("approx")} ${esc(money(plan.budget_total))}`);
+      if (segBudgetCount) parts.push(`${t("budgetSegSum")} ${esc(money(segTotal))}`);
+      if (hasAmt(plan.budget_total) && segBudgetCount) {
+        const diff = Number(plan.budget_total) - segTotal;
+        parts.push(diff >= 0 ? `<span class="ok">${t("budgetLeft", { m: esc(fmtMoney(diff, bCur)) })}</span>`
+          : `<span class="no">${t("budgetOver", { m: esc(fmtMoney(-diff, bCur)) })}</span>`);
+      }
+      budgetHtml = `<div class="budget-box">💰 ${parts.join(" · ")} <span class="muted small">${t("forReference")}</span></div>`;
+    }
     const segHtml = (s) => {
       const cs = bySeg[s.id] || [];
       const time = s.start_time ? `${fmtTime(s.start_time)}${s.end_time ? "–" + fmtTime(s.end_time) : ""}` : "";
@@ -875,6 +924,7 @@
           <div>
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
             ${s.location ? `<div class="small">${mapLink(s.location, s.map_provider)}</div>` : ""}
+            ${hasAmt(s.budget) ? `<div class="small seg-budget">💰 ${t("approx")} ${esc(money(s.budget))}</div>` : ""}
           </div>
           ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">${t("edit")}</button>
             <button class="btn sm danger" data-act="sdel">${t("delete")}</button></div>` : ""}
@@ -894,11 +944,12 @@
       </div>`;
     };
 
-    const dayHead = (key) => {
-      if (!key) return `<div class="day-head"><h2>${t("datesTbd")}</h2></div>`;
+    const dayHead = (key, items = []) => {
+      const sub = items.some((x) => hasAmt(x.budget)) ? `<span class="badge day-budget" title="${esc(t("budgetDay"))}">💰 ${esc(money(sumBudget(items)))}</span>` : "";
+      if (!key) return `<div class="day-head"><h2>${t("datesTbd")}</h2>${sub}</div>`;
       const n = dayIndex(plan.start_date, key);
       return `<div class="day-head"><h2>${n && n > 0 ? t("dayN", { n }) : esc(fmtDate(key, false))}</h2>
-        <span class="muted">${esc(fmtDate(key))}</span>${dayHolidayTags(key)}</div>`;
+        <span class="muted">${esc(fmtDate(key))}</span>${dayHolidayTags(key)}${sub}</div>`;
     };
     // 可选时间段（日期还没定时列几个方案；和正式日期一样的那个标「已定」）
     const opts = dateOptions(plan);
@@ -932,12 +983,13 @@
             ${perm.can_manage ? `<a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
             <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a>` : ""}</div>` : ""}
         </div>
+        ${budgetHtml}
         ${plan.description ? `<div class="pre" style="margin-top:10px">${linkify(plan.description)}</div>` : ""}
       </div>
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
-      ${days.map((d) => `<section class="day">${dayHead(d.key)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
+      ${days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
     const reload = () => viewPlan(id);
     const vb = $("#visa-btn");
@@ -973,6 +1025,8 @@
           </div>
           <label>${t("details")}</label>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
+          ${perm.can_manage ? `<label>💰 ${t("segBudget", { c: bCur, b: plan.budget_per_person === false ? t("wholeGroup") : t("perPerson") })}</label>
+          <input name="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(v.budget) ? esc(String(Number(v.budget))) : ""}" placeholder="${esc(t("segBudgetPh"))}">` : ""}
           <label>${t("photos")}</label>
           <div class="photo-edit"></div>
           <div class="muted small">${t("photosHint")}</div>
@@ -1054,6 +1108,11 @@
         const provider = f.map_provider.value === "amap" ? "amap" : "google";
         if (provider === "amap" || (s && "map_provider" in s)) row.map_provider = provider;
         try { localStorage.setItem(MAP_KEY, provider); } catch (e) { /* 读写不了也没关系 */ }
+        if (perm.can_manage && f.budget) {
+          const b = parseAmt(f.budget.value);
+          if (Number.isNaN(b)) return toast(t("budgetBad"), true);
+          if (b !== null || (s && "budget" in s)) row.budget = b;
+        }
         if (uploading) return toast(t("photoWait"), true);
         // 同样：没用图片功能、数据库也还没有这一栏时不发
         if (photos.length || startPhotos.length || (s && "photos" in s)) row.photos = photos;
