@@ -122,6 +122,11 @@
     amap: (q) => `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&src=jjtour&callnative=1`,
   };
   const MAP_KEY = "jj-tour-map";   // 新行程段默认用上次选的地图
+  const ORIGIN_KEY = "jj-tour-origin"; // 新建计划时，出发地点默认填上次用的
+  const lastOrigin = () => { try { return localStorage.getItem(ORIGIN_KEY) || ""; } catch (e) { return ""; } };
+  // 「新加坡 → 台湾」；只填了一个时就只显示那一个
+  const routeText = (x) => x.origin && x.destination ? `${x.origin} → ${x.destination}`
+    : x.destination || (x.origin ? t("fromOrigin", { o: x.origin }) : "");
   const lastMap = () => { try { return localStorage.getItem(MAP_KEY) === "amap" ? "amap" : "google"; } catch (e) { return "google"; } };
   // 地点链接：用这个行程段选的地图打开，旁边一个小链接可以换另一个地图
   const mapLink = (place, provider = "google") => {
@@ -592,7 +597,7 @@
     const card = (x) => `
       <a class="card plan-card" href="#/plan/${x.id}">
         <h3>${esc(x.title)}</h3>
-        <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${x.destination ? " · " + esc(x.destination) : ""}</div>
+        <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${routeText(x) ? " · " + esc(routeText(x)) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
       </a>`;
     main.innerHTML = `
@@ -612,7 +617,7 @@
   // ───────── 新建 / 修改计划 ─────────
   async function viewPlanForm(id) {
     if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">${t("onlyManagersPlans")}</div>`);
-    let plan = { title: "", destination: "", start_date: "", end_date: "", description: "" };
+    let plan = { title: "", origin: lastOrigin(), destination: "", start_date: "", end_date: "", description: "" };
     if (id) {
       plan = await q(sb.from("plans").select("*").eq("id", id).maybeSingle());
       if (!plan) return (main.innerHTML = `<div class="notice error">${t("planNotFound")}</div>`);
@@ -624,8 +629,12 @@
         <form id="f">
           <label for="title">${t("planTitle")}</label>
           <input id="title" type="text" maxlength="120" required value="${esc(plan.title)}" placeholder="${esc(t("planTitlePh"))}">
-          <label for="dest">${t("destination")}</label>
-          <input id="dest" type="text" maxlength="120" value="${esc(plan.destination)}" placeholder="${esc(t("destinationPh"))}">
+          <div class="grid2">
+            <div><label for="origin">${t("origin")}</label>
+              <input id="origin" type="text" maxlength="120" value="${esc(plan.origin || "")}" placeholder="${esc(t("originPh"))}"></div>
+            <div><label for="dest">${t("destination")}</label>
+              <input id="dest" type="text" maxlength="120" value="${esc(plan.destination)}" placeholder="${esc(t("destinationPh"))}"></div>
+          </div>
           <div class="grid2">
             <div><label id="sd-label">${t("startDate")}</label>
               <input id="sd" name="start_date" type="hidden" value="${esc(plan.start_date || "")}" data-datepicker data-optional
@@ -747,15 +756,21 @@
       }
       // 没用过这个功能、而且数据库还没加这一栏时，不发这个字段，旧数据库也能照常保存
       if (opts.length || dateOptions(plan).length || "date_options" in plan) row.date_options = opts;
+      // 出发地点同理：数据库还没加这一栏时，没填就不发
+      const origin = $("#origin").value.trim();
+      if (origin || (id && "origin" in plan)) row.origin = origin;
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
+        const remember = () => { try { if (origin) localStorage.setItem(ORIGIN_KEY, origin); } catch (e) {} };
         if (id) {
           await q(sb.from("plans").update(row).eq("id", id));
+          remember();
           toast(t("saved"));
           go(`#/plan/${id}`);
         } else {
           const created = await q(sb.from("plans").insert(row).select("id").single());
+          remember();
           toast(t("createdSetAccess"));
           go(`#/plan/${created.id}/access`);
         }
@@ -872,7 +887,7 @@
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
-            <div class="muted">${!plan.start_date && opts.length ? esc(t("nOptions", { n: opts.length })) : esc(fmtRange(plan.start_date, plan.end_date))}${plan.destination ? " · " + esc(plan.destination) : ""}</div>
+            <div class="muted">${!plan.start_date && opts.length ? esc(t("nOptions", { n: opts.length })) : esc(fmtRange(plan.start_date, plan.end_date))}${routeText(plan) ? " · " + esc(routeText(plan)) : ""}</div>
             ${plan.start_date && plan.end_date ? rangeInfoHtml(plan.start_date, plan.end_date) : ""}
             ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<a class="badge" href="#/user/${l.user_id}">${esc(l.profile?.display_name || "?")}</a>`).join("")}</div>` : ""}
           </div>
