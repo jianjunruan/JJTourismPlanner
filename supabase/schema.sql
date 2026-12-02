@@ -3,7 +3,8 @@
 --
 -- 谁能做什么（全部由下面的数据库规则 RLS 保证，网页上的 publishable key 公开也没关系）：
 --   * 没登录：什么都看不到。
---   * 管理员（profiles.is_admin）：一切，包括设置分组、改动用户的分组、指定管理员。
+--   * 管理员（profiles.is_admin）：一切，包括设置分组、改动用户的分组。
+--     管理员只能在 Supabase 后台设置（profiles.is_admin），网站上不能指定。
 --   * 「管理」类分组（can_manage_plans）：创建/修改/删除所有旅游计划和行程，设置每个计划谁能看到、谁是领队。
 --   * 「领队」类分组（can_edit_assigned）：修改、添加被指定为领队的计划里的行程段。
 --   * 其他分组：只能查看被分享给自己（或自己所在分组）的计划；分组勾选了 can_comment 才能留言。
@@ -242,17 +243,9 @@ begin
 end;
 $$;
 
--- 设置 / 取消管理员。不能取消最后一个管理员。
-create or replace function public.admin_set_admin(target uuid, make_admin boolean)
-returns void language plpgsql security definer set search_path = '' as $$
-begin
-  if not public.is_admin() then raise exception '只有管理员可以设置管理员' using errcode = '42501'; end if;
-  if not make_admin and (select count(*) from public.profiles where is_admin and id <> target) = 0 then
-    raise exception '至少要保留一个管理员';
-  end if;
-  update public.profiles set is_admin = make_admin where id = target;
-end;
-$$;
+-- 管理员只能在 Supabase 后台设置（SQL Editor 或 Table Editor → profiles → is_admin），网站上不能改。
+-- 以前的版本有网站用的 admin_set_admin()，这里删掉。
+drop function if exists public.admin_set_admin(uuid, boolean);
 
 -- 设置一个计划的可见范围和领队（整组替换，一次保存）。
 -- entries: [{"group_id": "...", "effect": "allow"}, {"user_id": "...", "effect": "deny"}, ...]
@@ -430,7 +423,7 @@ grant execute on function
   public.is_admin(), public.my_group_ids(), public.can_manage_plans(), public.has_leader_role(),
   public.has_comment_role(), public.is_plan_leader(uuid), public.can_view_plan(uuid), public.can_edit_plan(uuid),
   public.can_comment_plan(uuid), public.plan_of_segment(uuid), public.my_permissions(), public.plan_permissions(uuid),
-  public.admin_list_users(), public.admin_set_user_groups(uuid, uuid[]), public.admin_set_admin(uuid, boolean),
+  public.admin_list_users(), public.admin_set_user_groups(uuid, uuid[]),
   public.set_plan_access(uuid, jsonb, uuid[])
 to authenticated;
 

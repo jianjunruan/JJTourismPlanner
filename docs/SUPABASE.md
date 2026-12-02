@@ -63,7 +63,15 @@
    update public.profiles set is_admin = true
    where id = (select id from auth.users where email = 'you@example.com');
    ```
-3. 刷新网站，右上角会出现 **管理后台**。之后的管理员可以直接在网站上勾选，不用再写 SQL。
+3. 刷新网站，右上角会出现 **管理后台**。
+
+管理员只能在 Supabase 后台添加或取消，网站上没有这个选项：
+- **添加**：同上，运行 `update … set is_admin = true …`（换成对方的邮箱）。也可以在 **Table Editor → profiles** 里把那个人的 `is_admin` 改成 `true`。
+- **取消**：把 `true` 改成 `false`：
+  ```sql
+  update public.profiles set is_admin = false
+  where id = (select id from auth.users where email = 'someone@example.com');
+  ```
 
 ## 7. 防止项目被暂停
 Supabase 免费项目大约一周没有活动就会暂停。[`.github/workflows/keep-supabase-awake.yml`](../.github/workflows/keep-supabase-awake.yml)
@@ -76,7 +84,7 @@ Supabase 免费项目大约一周没有活动就会暂停。[`.github/workflows/
 ### 角色和权限
 | 谁 | 能做什么 |
 |---|---|
-| **管理员**（账号上的开关） | 一切；在 **管理后台** 设置分组（新建、改名、改权限、删除）、改动每个人的分组、指定其他管理员 |
+| **管理员**（只能在 Supabase 后台设置） | 一切；在 **管理后台** 设置分组（新建、改名、改权限、删除）、改动每个人的分组 |
 | **管理** 类分组 | 创建旅游计划、修改所有计划和行程段、设置每个计划的 **可见范围 / 领队** |
 | **领队** 类分组 | 被指定为某个计划的领队后，可以修改、添加、删除这个计划里的行程段 |
 | **用户**、**家属** 等 | 查看分享给自己的计划，在行程段里留言提意见 |

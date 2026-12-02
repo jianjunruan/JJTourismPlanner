@@ -776,7 +776,7 @@
       <div class="spread"><p class="muted small" style="margin:0">勾选每个人所在的分组，然后点这一行的「保存」。一个人可以同时在多个分组里，权限叠加。</p>
         <input type="search" id="usearch" placeholder="搜索名字或邮箱" style="max-width:240px"></div>
       <div class="card table-wrap" style="margin-top:10px"><table>
-        <thead><tr><th>用户</th><th>分组</th><th>管理员</th><th></th></tr></thead>
+        <thead><tr><th>用户</th><th>分组</th><th></th></tr></thead>
         <tbody>${users.map((u) => `
           <tr data-u="${u.id}" data-search="${esc((u.display_name + " " + u.email).toLowerCase())}">
             <td><b>${esc(u.display_name || "（未填名字）")}</b>${u.id === me.id ? ` <span class="badge gray">我</span>` : ""}
@@ -785,7 +785,6 @@
             <td><div class="checks">${groups.map((g) => `
               <label class="inline"><input type="checkbox" value="${g.id}" ${u.group_ids.includes(g.id) ? "checked" : ""}>${esc(g.name)}</label>`).join("")}
             </div></td>
-            <td><label class="inline"><input type="checkbox" data-admin ${u.is_admin ? "checked" : ""}>管理员</label></td>
             <td><button class="btn sm primary" data-save disabled>保存</button></td>
           </tr>`).join("")}
         </tbody></table></div>`;
@@ -805,14 +804,10 @@
       const tr = btn.closest("tr");
       const u = users.find((x) => x.id === tr.dataset.u);
       const ids = $$("input[type=checkbox][value]", tr).filter((c) => c.checked).map((c) => c.value);
-      const makeAdmin = $("[data-admin]", tr).checked;
-      if (u.id === me.id && !makeAdmin && !confirm("确定取消你自己的管理员权限？")) return;
       busy(btn, true);
       try {
         await q(sb.rpc("admin_set_user_groups", { target: u.id, new_group_ids: ids }));
-        if (makeAdmin !== u.is_admin) await q(sb.rpc("admin_set_admin", { target: u.id, make_admin: makeAdmin }));
         u.group_ids = ids;
-        u.is_admin = makeAdmin;
         tr.classList.remove("changed");
         busy(btn, false);
         btn.disabled = true;
@@ -911,7 +906,7 @@
           ${p.can_comment ? "<li>在行程段里留言、提意见</li>" : "<li>（不能留言）</li>"}
           ${p.is_leader ? "<li>修改、添加我担任领队的计划里的行程</li>" : ""}
           ${p.can_manage_plans ? "<li>创建旅游计划、修改所有计划、设置可见范围和领队</li>" : ""}
-          ${p.is_admin ? "<li>设置分组、改动用户分组、指定管理员</li>" : ""}
+          ${p.is_admin ? "<li>设置分组、改动用户分组</li>" : ""}
         </ul>
       </div>
       <div class="card">
