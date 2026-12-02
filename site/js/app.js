@@ -71,6 +71,9 @@
     return new Intl.DateTimeFormat(I18N.locale(), opts).format(dt);
   }
   function fmtRange(a, b) {
+    // 一定带年份。同一年时只写一次：中文写在前面（2027年5月8日 – 5月16日），英文写在后面（May 8 – May 16, 2027）；跨年时两边都写
+    if (a && b && a !== b && a.slice(0, 4) === b.slice(0, 4))
+      return I18N.lang === "en" ? `${fmtShort(a)} – ${fmtDate(b, false)}` : `${fmtDate(a, false)} – ${fmtShort(b)}`;
     if (a && b) return a === b ? fmtDate(a) : `${fmtDate(a, false)} – ${fmtDate(b, false)}`;
     return a ? t("dateFrom", { d: fmtDate(a, false) }) : b ? t("dateUntil", { d: fmtDate(b, false) }) : t("datesTbd");
   }
@@ -770,7 +773,7 @@
         <div class="opt-list">${opts.map((o, i) => {
           const chosen = o.start === plan.start_date && o.end === plan.end_date;
           return `<div class="opt-item${chosen ? " chosen" : ""}">
-            <div><b>${t("optionN", { n: i + 1 })}</b> · ${esc(fmtShort(o.start))} – ${esc(fmtDate(o.end, false))}
+            <div><b>${t("optionN", { n: i + 1 })}</b> · ${esc(fmtRange(o.start, o.end))}
               ${chosen ? `<span class="badge">${t("chosen")}</span>` : ""}
               ${o.note ? `<div class="small">${esc(o.note)}</div>` : ""}</div>
             ${rangeInfoHtml(o.start, o.end)}

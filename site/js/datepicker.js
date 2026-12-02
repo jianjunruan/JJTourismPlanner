@@ -116,7 +116,7 @@
     }
     const d = parse(v);
     return `<span class="dp-ico" aria-hidden="true"><small>${esc(fmt(v, { month: "short" }))}</small><b>${d.getDate()}</b></span>
-      <span class="dp-txt"><b>${esc(fmt(v, { ...(input.dataset.size === "lg" || d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), month: "long", day: "numeric", weekday: "short" }))}</b><small>${esc(relText(v))}</small></span>
+      <span class="dp-txt"><b>${esc(fmt(v, { year: "numeric", month: "long", day: "numeric", weekday: "short" }))}</b><small>${esc(relText(v))}</small></span>
       <i aria-hidden="true">📅</i>`;
   }
   function refresh(input) {
@@ -217,8 +217,8 @@
     const sel = isDay(input.value) ? input.value : "";
     const t = today();
     const hero = sel
-      ? `<div class="dp-big">${esc(fmt(sel, { month: "long", day: "numeric" }))}</div>
-         <div class="dp-sub">${esc(fmt(sel, { year: "numeric", weekday: "long" }))} · ${esc(relText(sel))}</div>`
+      ? `<div class="dp-big">${esc(fmt(sel, { year: "numeric", month: "long", day: "numeric" }))}</div>
+         <div class="dp-sub">${esc(fmt(sel, { weekday: "long" }))} · ${esc(relText(sel))}</div>`
       : `<div class="dp-big">${esc(input.dataset.placeholder || tr("empty"))}</div><div class="dp-sub">${esc(tr("pick"))}</div>`;
     const minK = lim.min ? monthKey(parse(lim.min).getFullYear(), parse(lim.min).getMonth()) : -Infinity;
     const maxK = lim.max ? monthKey(parse(lim.max).getFullYear(), parse(lim.max).getMonth()) : Infinity;

@@ -44,7 +44,7 @@ dialog.dp-dlg[open] { animation: dp-in 0.22s ease-out; }
   position: relative; padding: 18px 56px 16px 20px; color: var(--on-brand);
   background: radial-gradient(circle at 85% -20%, rgb(255 255 255 / 0.35), transparent 45%), linear-gradient(135deg, var(--brand) 0%, var(--brand) 40%, var(--accent) 130%);
 }
-.dp-big { font-size: 2rem; font-weight: 800; line-height: 1.15; text-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.dp-big { font-size: 1.75rem; font-weight: 800; line-height: 1.15; text-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .dp-sub { opacity: 0.92; font-weight: 600; margin-top: 4px; }
 .dp-x { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgb(255 255 255 / 0.22); color: var(--on-brand); font-size: 1.3rem; line-height: 1; cursor: pointer; }
 .dp-x:hover { background: rgb(255 255 255 / 0.35); }
