@@ -90,6 +90,11 @@ alter table public.plans add constraint plans_origin_length check (char_length(o
 alter table public.plans add column if not exists visa_info text not null default '';
 alter table public.plans drop constraint if exists plans_visa_info_length;
 alter table public.plans add constraint plans_visa_info_length check (char_length(visa_info) <= 5000);
+-- 入境卡网址（填了的话，计划页显示「入境卡」按钮）
+alter table public.plans add column if not exists arrival_card_url text not null default '';
+alter table public.plans drop constraint if exists plans_arrival_card_url_ok;
+alter table public.plans add constraint plans_arrival_card_url_ok
+  check (arrival_card_url = '' or (arrival_card_url ~ '^https?://[^\s<>"]+$' and char_length(arrival_card_url) <= 500));
 
 -- 还没决定日期时，可以列几个可选的时间段：[{"start":"2027-02-01","end":"2027-02-07","note":"农历新年"}, …]
 alter table public.plans add column if not exists date_options jsonb not null default '[]'::jsonb;
