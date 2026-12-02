@@ -171,6 +171,15 @@ alter table public.segments add column if not exists photos text[] not null defa
 alter table public.segments add column if not exists budget numeric(12,2);
 alter table public.segments drop constraint if exists segments_budget_ok;
 alter table public.segments add constraint segments_budget_ok check (budget is null or (budget >= 0 and budget < 10000000000));
+-- 行程段的封面图片（网上图片的网址，例如 Wikimedia Commons），以及署名和出处，方便注明作者和授权
+alter table public.segments add column if not exists cover_url text not null default '';
+alter table public.segments add column if not exists cover_credit text not null default '';
+alter table public.segments add column if not exists cover_source text not null default '';
+alter table public.segments drop constraint if exists segments_cover_ok;
+alter table public.segments add constraint segments_cover_ok check (
+  (cover_url = '' or (cover_url ~ '^https://[^\s<>"]+$' and char_length(cover_url) <= 500))
+  and (cover_source = '' or (cover_source ~ '^https?://[^\s<>"]+$' and char_length(cover_source) <= 500))
+  and char_length(cover_credit) <= 200);
 create or replace function public.segment_photos_ok(a text[], plan uuid)
 returns boolean language sql immutable set search_path = '' as $$
   select cardinality(a) <= 3

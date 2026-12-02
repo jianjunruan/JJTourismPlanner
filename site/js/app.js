@@ -323,6 +323,7 @@
   const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
   // 点缩略图看大图
   // 只放行 http(s) 网址，免得出现 javascript: 之类的链接
+  const safeHttpsUrl = (u) => (typeof u === "string" && /^https:\/\/[^\s<>"]+$/i.test(u.trim()) ? u.trim() : "");
   const safeUrl = (u) => (typeof u === "string" && /^https?:\/\/[^\s<>"]+$/i.test(u.trim()) ? u.trim() : "");
   // 文字里的网址变成可以点的链接（先转义再加链接）
   const linkify = (text) => esc(text).replace(/https?:\/\/[A-Za-z0-9\-._~:/?#@!$&%+=,*;]+/g, (m) => {
@@ -918,8 +919,15 @@
     const segHtml = (s) => {
       const cs = bySeg[s.id] || [];
       const time = s.start_time ? `${fmtTime(s.start_time)}${s.end_time ? "–" + fmtTime(s.end_time) : ""}` : "";
+      const cover = safeHttpsUrl(s.cover_url);
+      const src = safeUrl(s.cover_source);
       return `
       <div class="card seg" id="seg-${s.id}" data-sid="${s.id}">
+        ${cover ? `<figure class="seg-cover">
+          <button type="button" class="seg-cover-btn" data-photo="${esc(cover)}" aria-label="${esc(t("coverOf", { title: s.title }))}">
+            <img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
+          ${s.cover_credit || src ? `<figcaption>📷 ${src ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(s.cover_credit || t("coverSource"))}</a>` : esc(s.cover_credit)}</figcaption>` : ""}
+        </figure>` : ""}
         <div class="spread">
           <div>
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
@@ -1030,6 +1038,15 @@
           <label>${t("photos")}</label>
           <div class="photo-edit"></div>
           <div class="muted small">${t("photosHint")}</div>
+          <details class="cover-edit" ${v.cover_url ? "open" : ""}><summary>🖼️ ${t("coverTitle")}</summary>
+            <label>${t("coverUrl")}</label>
+            <input name="cover_url" type="text" inputmode="url" maxlength="500" value="${esc(v.cover_url || "")}" placeholder="https://…">
+            <label>${t("coverCredit")}</label>
+            <input name="cover_credit" type="text" maxlength="200" value="${esc(v.cover_credit || "")}" placeholder="${esc(t("coverCreditPh"))}">
+            <label>${t("coverSourceLabel")}</label>
+            <input name="cover_source" type="text" inputmode="url" maxlength="500" value="${esc(v.cover_source || "")}" placeholder="https://…">
+            <div class="muted small">${t("coverHint")}</div>
+          </details>
           <div class="row" style="margin-top:12px">
             <button class="btn primary" type="submit">${t("save")}</button>
             <button class="btn" type="button" data-cancel>${t("cancel")}</button>
@@ -1113,6 +1130,11 @@
           if (Number.isNaN(b)) return toast(t("budgetBad"), true);
           if (b !== null || (s && "budget" in s)) row.budget = b;
         }
+        const cu = f.cover_url.value.trim(), cc = f.cover_credit.value.trim(), cs = f.cover_source.value.trim();
+        if (cu && !safeHttpsUrl(cu)) return toast(t("coverBad"), true);
+        if (cs && !safeUrl(cs)) return toast(t("coverBad"), true);
+        // 数据库还没加这几栏、也没填时不发
+        if (cu || cc || cs || (s && "cover_url" in s)) Object.assign(row, { cover_url: cu, cover_credit: cc, cover_source: cs });
         if (uploading) return toast(t("photoWait"), true);
         // 同样：没用图片功能、数据库也还没有这一栏时不发
         if (photos.length || startPhotos.length || (s && "photos" in s)) row.photos = photos;

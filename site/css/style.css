@@ -278,3 +278,13 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 :root[data-theme="dark"] .budget-box .ok { color: #4ade80; }
 .seg-budget { margin-top: 2px; color: var(--muted); }
 .day-head .badge.day-budget { margin-left: auto; }
+
+/* 行程段封面图片 */
+.seg-cover { margin: -2px 0 10px; }
+.seg-cover-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.seg-cover img { display: block; width: 100%; height: 200px; object-fit: cover; border-radius: 10px; background: var(--bg); }
+.seg-cover figcaption { margin-top: 3px; font-size: .72rem; color: var(--muted); text-align: right; }
+.seg-cover figcaption a { color: inherit; }
+@media (max-width: 600px) { .seg-cover img { height: 170px; } }
+.cover-edit { margin-top: 12px; }
+.cover-edit summary { cursor: pointer; font-weight: 600; }
