@@ -95,6 +95,13 @@ alter table public.plans add column if not exists arrival_card_url text not null
 alter table public.plans drop constraint if exists plans_arrival_card_url_ok;
 alter table public.plans add constraint plans_arrival_card_url_ok
   check (arrival_card_url = '' or (arrival_card_url ~ '^https?://[^\s<>"]+$' and char_length(arrival_card_url) <= 500));
+-- 预算（仅供参考，只有管理的人能改）：总预算、币种、按每人还是全团算
+alter table public.plans add column if not exists budget_total numeric(12,2);
+alter table public.plans add column if not exists budget_currency text not null default 'SGD';
+alter table public.plans add column if not exists budget_per_person boolean not null default true;
+alter table public.plans drop constraint if exists plans_budget_ok;
+alter table public.plans add constraint plans_budget_ok
+  check ((budget_total is null or (budget_total >= 0 and budget_total < 10000000000)) and budget_currency ~ '^[A-Z]{3}$');
 
 -- 还没决定日期时，可以列几个可选的时间段：[{"start":"2027-02-01","end":"2027-02-07","note":"农历新年"}, …]
 alter table public.plans add column if not exists date_options jsonb not null default '[]'::jsonb;
@@ -160,6 +167,10 @@ alter table public.segments drop constraint if exists segments_map_provider;
 alter table public.segments add constraint segments_map_provider check (map_provider in ('google', 'amap'));
 -- 行程段的图片（最多 3 张）：存 Storage 桶 segment-photos 里的路径「<计划 id>/<文件名>」
 alter table public.segments add column if not exists photos text[] not null default '{}';
+-- 行程段的大概预算（和计划用同一个币种、同样按每人或全团算）
+alter table public.segments add column if not exists budget numeric(12,2);
+alter table public.segments drop constraint if exists segments_budget_ok;
+alter table public.segments add constraint segments_budget_ok check (budget is null or (budget >= 0 and budget < 10000000000));
 create or replace function public.segment_photos_ok(a text[], plan uuid)
 returns boolean language sql immutable set search_path = '' as $$
   select cardinality(a) <= 3
@@ -441,7 +452,7 @@ create trigger plans_touch before update on public.plans for each row execute fu
 drop trigger if exists comments_touch on public.comments;
 create trigger comments_touch before update on public.comments for each row execute function public.touch_updated_at();
 
--- 行程段：记录最后修改人；不能把行程段挪到别的计划。
+-- 行程段：记录最后修改人；不能把行程段挪到别的计划；预算只有管理的人能改。
 create or replace function public.segments_before_write()
 returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -450,6 +461,10 @@ begin
     new.updated_at := now();
   end if;
   new.updated_by := coalesce(auth.uid(), new.updated_by);
+  -- 预算只有管理的人能改；领队改行程段时，预算保持原样（在 SQL Editor 里直接运行时不受限制）
+  if auth.uid() is not null and not public.can_manage_plans() then
+    if tg_op = 'INSERT' then new.budget := null; else new.budget := old.budget; end if;
+  end if;
   return new;
 end;
 $$;
