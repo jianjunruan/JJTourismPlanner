@@ -226,8 +226,22 @@
       for (let d = 1; d <= days; d++) {
         const v = ymd(y, m, d);
         const wd = (lead + d - 1) % 7;
-        const cls = ["dp-day", v === sel ? "is-sel" : "", v === t ? "is-today" : "", wd >= 5 ? "is-wkend" : ""].filter(Boolean).join(" ");
-        cells += `<button type="button" class="${cls}" data-day="${v}" tabindex="${v === cur.focus ? 0 : -1}"${allowed(v, lim) ? "" : " disabled"} aria-label="${esc(fullDay(v))}"${v === sel ? ' aria-pressed="true"' : ""}>${d}</button>`;
+        // 新加坡假期（js/sg-holidays.js）：公共假期红色，学校假期浅色底
+        const hol = window.JJHolidays ? JJHolidays.on(v) : { ph: null, school: null };
+        const holTxt = [hol.ph && JJHolidays.name(hol.ph), hol.school && JJHolidays.name(hol.school)].filter(Boolean).join(" · ");
+        const cls = ["dp-day", v === sel ? "is-sel" : "", v === t ? "is-today" : "", wd >= 5 ? "is-wkend" : "",
+          hol.ph ? "is-ph" : "", hol.school ? "is-sch" : ""].filter(Boolean).join(" ");
+        cells += `<button type="button" class="${cls}" data-day="${v}" tabindex="${v === cur.focus ? 0 : -1}"${allowed(v, lim) ? "" : " disabled"} aria-label="${esc(fullDay(v) + (holTxt ? " · " + holTxt : ""))}"${holTxt ? ` title="${esc(holTxt)}"` : ""}${v === sel ? ' aria-pressed="true"' : ""}>${d}</button>`;
+      }
+      // 这个月有哪些假期，列在日历下面
+      let legend = "";
+      if (window.JJHolidays) {
+        const mh = JJHolidays.inMonth(y, m);
+        const items = [
+          ...mh.ph.map((h) => `<li><span class="dp-dot is-ph"></span>${esc(fmt(h.date, { month: "short", day: "numeric" }))} ${esc(JJHolidays.name(h))}</li>`),
+          ...mh.school.map((s) => `<li><span class="dp-dot is-sch"></span>${esc(fmt(s.start, { month: "short", day: "numeric" }))}–${esc(fmt(s.end, { month: "short", day: "numeric" }))} ${esc(JJHolidays.name(s))}</li>`),
+        ];
+        if (items.length) legend = `<ul class="dp-legend">${items.join("")}</ul>`;
       }
       body = `<div class="dp-nav">
           <button type="button" class="dp-arrow" data-mon="-1" aria-label="${esc(tr("prev"))}"${monthKey(y, m) <= minK ? " disabled" : ""}>‹</button>
@@ -235,7 +249,7 @@
           <button type="button" class="dp-arrow" data-mon="1" aria-label="${esc(tr("next"))}"${monthKey(y, m) >= maxK ? " disabled" : ""}>›</button>
         </div>
         <div class="dp-wk" aria-hidden="true">${wk.map((w, i) => `<span${i >= 5 ? ' class="is-wkend"' : ""}>${esc(w)}</span>`).join("")}</div>
-        <div class="dp-grid ${cur.dir}" role="group" aria-labelledby="dp-title">${cells}</div>`;
+        <div class="dp-grid ${cur.dir}" role="group" aria-labelledby="dp-title">${cells}</div>${legend}`;
     }
     const quick = quickList(input)
       .map(([k, v]) => `<button type="button" class="dp-chip" data-day="${v}"${allowed(v, lim) ? "" : " disabled"}>${esc(k === "min" ? input.dataset.minLabel || fmt(v, { month: "short", day: "numeric" }) : tr(k))}</button>`)
@@ -321,5 +335,5 @@
     focusCurrent();
   }
 
-  window.JJDatePicker = { enhance, refresh, open, today };
+  window.JJDatePicker = { enhance, refresh, open, today, fmt };
 })();

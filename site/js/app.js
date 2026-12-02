@@ -75,6 +75,33 @@
     return a ? t("dateFrom", { d: fmtDate(a, false) }) : b ? t("dateUntil", { d: fmtDate(b, false) }) : t("datesTbd");
   }
   const fmtTime = (t) => (t ? t.slice(0, 5) : "");
+  // 短日期「2月1日」/「Feb 1」
+  const fmtShort = (d) => (d ? new Intl.DateTimeFormat(I18N.locale(), { month: "short", day: "numeric" }).format(parseDate(d)) : "");
+  // 一段日期：天数、要请几天假、包含哪些新加坡假期（js/sg-holidays.js），显示成一行小字 + 标签
+  function rangeInfoHtml(a, b) {
+    const H = window.JJHolidays;
+    const s = H && H.summary(a, b);
+    if (!s) return "";
+    const tags = [
+      ...s.ph.map((h) => `<span class="badge red">${esc(H.baseName(h))}</span>`),
+      ...s.school.map((x) => `<span class="badge sch">${esc(H.name(x))}</span>`),
+    ].join("");
+    const known = H.covered(a) && H.covered(b);
+    return `<div class="range-info small">
+      <span>${t("daysN", { n: s.total })}</span> ·
+      <span>${s.leave ? t("leaveN", { n: s.leave }) : t("noLeave")}</span>
+      ${tags ? `<div class="range-tags">${tags}</div>` : ""}
+      ${known ? "" : `<div class="muted">${t("holidaysUnknown")}</div>`}
+    </div>`;
+  }
+  // 某一天的新加坡假期标签（行程每天的标题用）
+  function dayHolidayTags(d) {
+    const H = window.JJHolidays;
+    if (!H || !d) return "";
+    const h = H.on(d);
+    return (h.ph ? `<span class="badge red">${esc(H.name(h.ph))}</span>` : "") + (h.school ? `<span class="badge sch">${esc(H.name(h.school))}</span>` : "");
+  }
+  const dateOptions = (plan) => (Array.isArray(plan.date_options) ? plan.date_options.filter((o) => o && o.start && o.end) : []);
   function fmtDateTime(ts) {
     const d = new Date(ts);
     const p = (n) => String(n).padStart(2, "0");
@@ -475,7 +502,7 @@
   async function viewPlans() {
     const p = me.perms;
     main.innerHTML = `<p class="muted">${t("loading")}</p>`;
-    const plans = await q(sb.from("plans").select("id, title, destination, start_date, end_date, description")
+    const plans = await q(sb.from("plans").select("*")
       .order("start_date", { ascending: true, nullsFirst: false }).order("created_at"));
     const today = new Date().toISOString().slice(0, 10);
     const upcoming = plans.filter((x) => !x.end_date || x.end_date >= today);
@@ -484,7 +511,7 @@
     const card = (x) => `
       <a class="card plan-card" href="#/plan/${x.id}">
         <h3>${esc(x.title)}</h3>
-        <div class="muted small">${esc(fmtRange(x.start_date, x.end_date))}${x.destination ? " · " + esc(x.destination) : ""}</div>
+        <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${x.destination ? " · " + esc(x.destination) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
       </a>`;
     main.innerHTML = `
@@ -527,6 +554,13 @@
                 data-min-field="start_date" data-quick="min,week" data-min-label="${esc(t("sameDayAsStart"))}"
                 data-placeholder="${esc(t("dateNotSet"))}" data-labelledby="ed-label"></div>
           </div>
+          <div id="main-range-info"></div>
+          <div class="opts-box">
+            <div class="spread"><b>${t("dateOptions")}</b><span class="muted small">${t("holidayRef")}</span></div>
+            <p class="muted small" style="margin:.2rem 0 .6rem">${t("dateOptionsHint")}</p>
+            <div id="opts"></div>
+            <button type="button" class="btn sm" id="add-opt">＋ ${t("addDateOption")}</button>
+          </div>
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
           <div class="row" style="margin-top:14px">
@@ -536,11 +570,64 @@
         </form>
         ${id ? "" : `<p class="muted small">${t("afterCreateHint")}</p>`}
       </div>`;
+    // ── 可选时间段：每行一个开始 / 结束日期 + 备注，下面显示天数、请假天数、包含的新加坡假期 ──
+    let optSeq = 0;
+    const optRow = (o = {}) => {
+      const k = ++optSeq;
+      return `<div class="opt-row" data-opt>
+        <div class="opt-head"><b class="opt-no"></b>
+          <button type="button" class="linkbtn small" data-opt-use>${t("useAsDates")}</button>
+          <button type="button" class="linkbtn danger small" data-opt-del aria-label="${esc(t("removeOption"))}">${t("remove")}</button></div>
+        <div class="grid2">
+          <div><input type="hidden" name="opt_start_${k}" value="${esc(o.start || "")}" data-datepicker data-optional data-opt-start
+            data-quick="today,week,month" data-placeholder="${esc(t("optStart"))}"></div>
+          <div><input type="hidden" name="opt_end_${k}" value="${esc(o.end || "")}" data-datepicker data-optional data-opt-end
+            data-min-field="opt_start_${k}" data-quick="min,week" data-min-label="${esc(t("sameDayAsStart"))}" data-placeholder="${esc(t("optEnd"))}"></div>
+        </div>
+        <input type="text" data-opt-note maxlength="60" value="${esc(o.note || "")}" placeholder="${esc(t("optNotePh"))}" style="margin-top:8px">
+        <div data-opt-info></div>
+      </div>`;
+    };
+    const paintOpt = (row) => {
+      const a = $("[data-opt-start]", row).value, b = $("[data-opt-end]", row).value;
+      if (a && b && b < a) { $("[data-opt-end]", row).value = ""; JJDatePicker.refresh($("[data-opt-end]", row)); }
+      $("[data-opt-info]", row).innerHTML = rangeInfoHtml(a, $("[data-opt-end]", row).value);
+    };
+    const paintOpts = () => {
+      $$("[data-opt]").forEach((row, i) => { $(".opt-no", row).textContent = t("optionN", { n: i + 1 }); paintOpt(row); });
+      $("#add-opt").classList.toggle("hidden", $$("[data-opt]").length >= 10);
+    };
+    const addOpt = (o) => {
+      $("#opts").insertAdjacentHTML("beforeend", optRow(o));
+      JJDatePicker.enhance($("#opts").lastElementChild);
+      paintOpts();
+    };
+    dateOptions(plan).forEach(addOpt);
+    $("#add-opt").onclick = () => { addOpt(); $("#opts").lastElementChild.querySelector(".dp-btn")?.click(); };
+    $("#opts").addEventListener("change", (e) => { const row = e.target.closest("[data-opt]"); if (row) paintOpt(row); });
+    $("#opts").addEventListener("click", (e) => {
+      const row = e.target.closest("[data-opt]");
+      if (!row) return;
+      if (e.target.closest("[data-opt-del]")) { row.remove(); paintOpts(); }
+      if (e.target.closest("[data-opt-use]")) {
+        const a = $("[data-opt-start]", row).value, b = $("[data-opt-end]", row).value;
+        if (!a || !b) return toast(t("optIncomplete"), true);
+        $("#sd").value = a; $("#ed").value = b;
+        JJDatePicker.refresh($("#sd")); JJDatePicker.refresh($("#ed"));
+        paintMain();
+        toast(t("usedAsDates"));
+      }
+    });
+    const paintMain = () => ($("#main-range-info").innerHTML = rangeInfoHtml($("#sd").value, $("#ed").value));
+
     JJDatePicker.enhance(main);
+    paintMain();
     // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
     $("#sd").addEventListener("change", () => {
       if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
+      paintMain();
     });
+    $("#ed").addEventListener("change", paintMain);
     $("#f").onsubmit = async (ev) => {
       ev.preventDefault();
       const row = {
@@ -551,6 +638,16 @@
         description: $("#desc").value,
       };
       if (row.start_date && row.end_date && row.end_date < row.start_date) return toast(t("endBeforeStart"), true);
+      // 可选时间段：两个日期都填了才算；只填了一个的提醒补上
+      const opts = [];
+      for (const r of $$("[data-opt]")) {
+        const o = { start: $("[data-opt-start]", r).value, end: $("[data-opt-end]", r).value, note: $("[data-opt-note]", r).value.trim() };
+        if (!o.start && !o.end) continue;
+        if (!o.start || !o.end) return toast(t("optIncomplete"), true);
+        opts.push(o);
+      }
+      // 没用过这个功能、而且数据库还没加这一栏时，不发这个字段，旧数据库也能照常保存
+      if (opts.length || dateOptions(plan).length || "date_options" in plan) row.date_options = opts;
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
@@ -645,8 +742,23 @@
       if (!key) return `<div class="day-head"><h2>${t("datesTbd")}</h2></div>`;
       const n = dayIndex(plan.start_date, key);
       return `<div class="day-head"><h2>${n && n > 0 ? t("dayN", { n }) : esc(fmtDate(key, false))}</h2>
-        <span class="muted">${esc(fmtDate(key))}</span></div>`;
+        <span class="muted">${esc(fmtDate(key))}</span>${dayHolidayTags(key)}</div>`;
     };
+    // 可选时间段（日期还没定时列几个方案；和正式日期一样的那个标「已定」）
+    const opts = dateOptions(plan);
+    const optsCard = opts.length ? `
+      <div class="card">
+        <div class="spread"><h2 style="margin:0">${t("dateOptions")}</h2><span class="muted small">${t("holidayRef")}</span></div>
+        <div class="opt-list">${opts.map((o, i) => {
+          const chosen = o.start === plan.start_date && o.end === plan.end_date;
+          return `<div class="opt-item${chosen ? " chosen" : ""}">
+            <div><b>${t("optionN", { n: i + 1 })}</b> · ${esc(fmtShort(o.start))} – ${esc(fmtDate(o.end, false))}
+              ${chosen ? `<span class="badge">${t("chosen")}</span>` : ""}
+              ${o.note ? `<div class="small">${esc(o.note)}</div>` : ""}</div>
+            ${rangeInfoHtml(o.start, o.end)}
+          </div>`;
+        }).join("")}</div>
+      </div>` : "";
 
     main.innerHTML = `
       <p><a href="#/">${t("allPlans")}</a></p>
@@ -654,7 +766,8 @@
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
-            <div class="muted">${esc(fmtRange(plan.start_date, plan.end_date))}${plan.destination ? " · " + esc(plan.destination) : ""}</div>
+            <div class="muted">${!plan.start_date && opts.length ? esc(t("nOptions", { n: opts.length })) : esc(fmtRange(plan.start_date, plan.end_date))}${plan.destination ? " · " + esc(plan.destination) : ""}</div>
+            ${plan.start_date && plan.end_date ? rangeInfoHtml(plan.start_date, plan.end_date) : ""}
             ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<a class="badge" href="#/user/${l.user_id}">${esc(l.profile?.display_name || "?")}</a>`).join("")}</div>` : ""}
           </div>
           ${perm.can_manage ? `<div class="row">
@@ -663,6 +776,7 @@
         </div>
         ${plan.description ? `<div class="pre" style="margin-top:10px">${esc(plan.description)}</div>` : ""}
       </div>
+      ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
       ${days.map((d) => `<section class="day">${dayHead(d.key)}${d.items.map(segHtml).join("")}</section>`).join("")}`;

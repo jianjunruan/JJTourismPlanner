@@ -208,3 +208,18 @@ a.badge { text-decoration: none; }
 .comment-head a.author:hover { color: var(--brand); text-decoration: underline; }
 .ok-text { color: var(--ok); }
 .error-text { color: var(--danger); }
+
+/* 可选时间段和新加坡假期标签 */
+.badge.sch { background: var(--warn-soft); color: #8a5a00; }
+:root[data-theme="dark"] .badge.sch { color: #f2c94c; }
+.range-info { margin-top: 6px; color: var(--muted); }
+.range-tags { margin-top: 4px; }
+.day-head .badge { margin: 0; }
+.opts-box { margin-top: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.opt-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.opt-row:last-of-type { margin-bottom: 10px; }
+.opt-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.opt-head .opt-no { margin-right: auto; }
+.opt-list { display: grid; gap: 10px; margin-top: 10px; }
+.opt-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.opt-item.chosen { border-color: var(--accent); background: var(--brand-soft); }

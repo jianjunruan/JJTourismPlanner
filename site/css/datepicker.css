@@ -88,3 +88,19 @@ dialog.dp-dlg[open] { animation: dp-in 0.22s ease-out; }
   dialog.dp-dlg[open], .from-right, .from-left, .dp-day.is-pop { animation: none; }
   .dp-day { transition: none; }
 }
+
+/* 新加坡假期标记（js/sg-holidays.js）：公共假期红字 + 小红点，学校假期浅黄底 */
+.dp-day { position: relative; }
+.dp-day.is-sch:not(.is-sel) { background: var(--warn-soft); border-radius: 10px; }
+.dp-day.is-ph:not(.is-sel) { color: var(--danger); }
+.dp-day.is-ph::after {
+  content: ""; position: absolute; left: 50%; bottom: 14%; width: 5px; height: 5px; margin-left: -2.5px;
+  border-radius: 50%; background: var(--danger);
+}
+.dp-day.is-sel.is-ph::after { background: var(--on-brand); }
+.dp-legend { list-style: none; margin: 8px 14px 0; padding: 8px 10px; border-radius: 10px; background: var(--bg);
+  display: grid; gap: 3px; font-size: 0.82rem; color: var(--muted); }
+.dp-legend li { display: flex; align-items: center; gap: 6px; }
+.dp-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dp-dot.is-ph { background: var(--danger); }
+.dp-dot.is-sch { background: #f2c94c; }
