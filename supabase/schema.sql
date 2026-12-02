@@ -63,10 +63,11 @@ create index if not exists user_groups_group_idx on public.user_groups (group_id
 alter table public.groups add column if not exists color text;
 alter table public.groups drop constraint if exists groups_color_hex;
 alter table public.groups add constraint groups_color_hex check (color is null or color ~ '^#[0-9a-fA-F]{6}$');
--- logo 存在 Storage 的 group-logos 里，这里记文件名。
+-- logo：上传的图片存在 Storage 的 group-logos 里，这里记文件名；
+-- 也可以用网站自带的图标，记成「preset:图标名」（图片在 site/img/group-logos/图标名.svg）。
 alter table public.groups add column if not exists logo_path text;
 alter table public.groups drop constraint if exists groups_logo_path;
-alter table public.groups add constraint groups_logo_path check (logo_path is null or logo_path ~ '^[A-Za-z0-9_-]{1,80}\.(png|jpg|webp|svg)$');
+alter table public.groups add constraint groups_logo_path check (logo_path is null or logo_path ~ '^[A-Za-z0-9_-]{1,80}\.(png|jpg|webp|svg)$' or logo_path ~ '^preset:[a-z0-9-]{1,40}$');
 
 -- 旅游计划。
 create table if not exists public.plans (
