@@ -76,6 +76,11 @@
   where id = (select id from auth.users where email = 'someone@example.com');
   ```
 
+## 版本号
+每次改网站都会把版本号提升一步（1.2.0 → 1.2.1 … 1.2.9 → 1.3.0），显示在每页底部。
+运行 `node scripts/bump-version.mjs` 会同时更新 `site/js/config.js` 和页面里的 `?v=` 链接，让手机加载新文件；
+PR 里改了网站却没提升版本号时，「Version bumped」检查会失败。
+
 ## 7. 防止项目被暂停
 Supabase 免费项目大约一周没有活动就会暂停。[`.github/workflows/keep-supabase-awake.yml`](../.github/workflows/keep-supabase-awake.yml)
 每 3 天自动调用一次数据库里的 `ping()`（不读任何数据）。它从 `site/js/config.js` 读取网址和 key，还没填的时候会自动跳过。
@@ -96,6 +101,14 @@ Supabase 免费项目大约一周没有活动就会暂停。[`.github/workflows/
 
 分组的权限由四个开关组合：**管理计划**、**可当领队**、**可以留言**、**新注册默认**。
 可以自己加分组，比如「司机」「摄影」「财务」「VIP 客户」，按需要勾选开关。一个人可以同时在多个分组里，权限叠加。
+
+### 分组的颜色和 logo
+在 **管理后台 → 分组** 的「颜色 / Logo」一栏：
+- **主题颜色**：点色块或用取色器选，「不设颜色」清除。分组标签（计划列表、可见范围、我的账号）都用这个颜色，一眼分得清。
+- **logo**：点「上传 logo」（PNG / JPG / WebP / SVG，1 MB 以内），「移除 logo」去掉。图片存在 Supabase Storage 的 `group-logos` 里。
+- **组里的人登录后**，网站的按钮、链接、分隔线会换成这个分组的颜色，左上角和浏览器标签页换成这个分组的 logo；
+  没设的就用默认的天蓝色和飞机。一个人在几个分组里时，用排序最靠前、设了颜色（或 logo）的那个分组。
+- 改完和其他分组设置一样，点「保存全部」才生效。
 
 ### 谁能看到一个计划
 在计划页面点 **👥 可见范围 / 领队**：

@@ -46,6 +46,15 @@ create table if not exists public.user_groups (
 );
 create index if not exists user_groups_group_idx on public.user_groups (group_id);
 
+-- 分组的主题颜色和 logo（组里的人看到的网站颜色和左上角 logo；分组标签也用这个颜色）。
+alter table public.groups add column if not exists color text;
+alter table public.groups drop constraint if exists groups_color_hex;
+alter table public.groups add constraint groups_color_hex check (color is null or color ~ '^#[0-9a-fA-F]{6}$');
+-- logo 存在 Storage 的 group-logos 里，这里记文件名。
+alter table public.groups add column if not exists logo_path text;
+alter table public.groups drop constraint if exists groups_logo_path;
+alter table public.groups add constraint groups_logo_path check (logo_path is null or logo_path ~ '^[A-Za-z0-9_-]{1,80}\.(png|jpg|webp|svg)$');
+
 -- 旅游计划。
 create table if not exists public.plans (
   id uuid primary key default gen_random_uuid(),
@@ -195,8 +204,15 @@ returns json language sql stable security definer set search_path = '' as $$
     'pending', not public.is_admin() and not exists (
       select 1 from public.user_groups ug join public.groups g on g.id = ug.group_id
       where ug.user_id = auth.uid() and not g.is_default),
-    'groups', coalesce((select json_agg(g.name order by g.sort_order, g.name)
-                        from public.groups g where g.id in (select public.my_group_ids())), '[]'::json));
+    'groups', coalesce((select json_agg(json_build_object('name', g.name, 'color', g.color) order by g.sort_order, g.name)
+                        from public.groups g where g.id in (select public.my_group_ids())), '[]'::json),
+    -- 网站用哪个分组的颜色和 logo：排在最前面、设了颜色（或 logo）的那个分组
+    'theme_color', (select g.color from public.groups g
+                    where g.id in (select public.my_group_ids()) and g.color is not null
+                    order by g.sort_order, g.name limit 1),
+    'theme_logo', (select g.logo_path from public.groups g
+                   where g.id in (select public.my_group_ids()) and g.logo_path is not null
+                   order by g.sort_order, g.name limit 1));
 $$;
 
 -- 网页用：我对某个计划的权限
@@ -314,14 +330,17 @@ begin
         can_edit_assigned = coalesce((c->>'can_edit_assigned')::boolean, false),
         can_comment = coalesce((c->>'can_comment')::boolean, false),
         is_default = coalesce((c->>'is_default')::boolean, false),
-        sort_order = coalesce((c->>'sort_order')::integer, 0)
+        sort_order = coalesce((c->>'sort_order')::integer, 0),
+        color = nullif(c->>'color', ''),
+        logo_path = nullif(c->>'logo_path', '')
       where id = (c->>'id')::uuid;
     else
-      insert into public.groups (name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order)
+      insert into public.groups (name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order,
+                                 color, logo_path)
       values (btrim(c->>'name'), coalesce(btrim(c->>'description'), ''),
               coalesce((c->>'can_manage_plans')::boolean, false), coalesce((c->>'can_edit_assigned')::boolean, false),
               coalesce((c->>'can_comment')::boolean, false), coalesce((c->>'is_default')::boolean, false),
-              coalesce((c->>'sort_order')::integer, 0));
+              coalesce((c->>'sort_order')::integer, 0), nullif(c->>'color', ''), nullif(c->>'logo_path', ''));
     end if;
   end loop;
 end;
@@ -507,6 +526,27 @@ grant execute on function
   public.set_plan_access(uuid, jsonb, uuid[]), public.admin_save_user_groups(jsonb), public.admin_save_groups(jsonb)
 to authenticated;
 
+-- 分组 logo：公开的 Storage 桶 group-logos（PNG / JPG / WebP / SVG，最大 1 MB）。
+-- 谁都能看图片（只是 logo，网站登录后才会用到）；只有管理员能上传、替换、删除。
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('group-logos', 'group-logos', true, 1048576, array['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'])
+on conflict (id) do update
+  set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Admins can upload group logos" on storage.objects;
+create policy "Admins can upload group logos" on storage.objects
+  for insert to authenticated with check (bucket_id = 'group-logos' and public.is_admin());
+drop policy if exists "Admins can replace group logos" on storage.objects;
+create policy "Admins can replace group logos" on storage.objects
+  for update to authenticated using (bucket_id = 'group-logos' and public.is_admin())
+  with check (bucket_id = 'group-logos' and public.is_admin());
+drop policy if exists "Admins can delete group logos" on storage.objects;
+create policy "Admins can delete group logos" on storage.objects
+  for delete to authenticated using (bucket_id = 'group-logos' and public.is_admin());
+drop policy if exists "Admins can list group logos" on storage.objects;
+create policy "Admins can list group logos" on storage.objects
+  for select to authenticated using (bucket_id = 'group-logos' and public.is_admin());
+
 -- 给 .github/workflows/keep-supabase-awake.yml 用：不读任何数据，只让数据库动一下，免费项目就不会因闲置被暂停。
 create or replace function public.ping()
 returns boolean language sql stable set search_path = '' as $$ select true; $$;
@@ -526,6 +566,12 @@ select * from (values
   ('待审核', '新注册的账号，管理员分配分组前什么都看不到',     false, false, false, true,  90)
 ) v(name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order)
 where not exists (select 1 from public.groups);
+
+-- 默认分组的初始颜色：只在还没有任何分组设过颜色时填一次，之后在管理后台改。
+update public.groups g set color = v.color
+from (values ('管理', '#0369a1'), ('领队', '#ea580c'), ('导游', '#16a34a'), ('用户', '#0891b2'),
+             ('家属', '#db2777'), ('访客', '#64748b'), ('待审核', '#a16207')) v(name, color)
+where g.name = v.name and not exists (select 1 from public.groups where color is not null);
 
 -- 已经是管理员的账号补加进「管理」分组。
 insert into public.user_groups (user_id, group_id)

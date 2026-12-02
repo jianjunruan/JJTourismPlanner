@@ -1,0 +1,34 @@
+# 每个改了网站（site/）的 PR 都要提升版本号：node scripts/bump-version.mjs
+name: Version bumped
+
+on:
+  pull_request:
+    paths: ["site/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare site/js/config.js version with the base branch
+        run: |
+          get() { sed -n 's/^ *version: *"\([0-9.]*\)".*/\1/p'; }
+          head=$(get < site/js/config.js)
+          base=$(git show "origin/${{ github.base_ref }}:site/js/config.js" | get)
+          echo "base $base → this PR $head"
+          if [ "$head" = "$base" ]; then
+            echo "::error file=site/js/config.js::网站有改动但版本号没有提升，请运行 node scripts/bump-version.mjs"
+            exit 1
+          fi
+          newest=$(printf '%s\n%s\n' "$base" "$head" | sort -V | tail -1)
+          if [ "$newest" != "$head" ]; then
+            echo "::error file=site/js/config.js::版本号 $head 比 $base 还旧"
+            exit 1
+          fi
+          stale=$(grep -oE '\?v=[0-9.]+' site/*.html | grep -v "?v=$head" || true)
+          if [ -n "$stale" ]; then
+            echo "::error::有链接的 ?v= 不是 $head，请用 node scripts/bump-version.mjs 更新：$stale"
+            exit 1
+          fi
