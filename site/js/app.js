@@ -41,6 +41,7 @@
     [/JWT expired/i, "errExpired"],
     [/不能把行程段移到别的计划/, "errMoveSeg"],
     [/只能修改留言内容/, "errCommentEdit"],
+    [/Could not find the '\w+' column|column .* does not exist/i, "errSchemaOld"],
   ];
   function errText(e) {
     const m = (e && (e.message || e.error_description || e.msg)) || String(e || t("errUnknown"));
@@ -115,8 +116,21 @@
     if (!a || !b) return null;
     return Math.round((b - a) / 86400000) + 1;
   }
-  const mapLink = (place) =>
-    place ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}" target="_blank" rel="noopener">📍 ${esc(place)}</a>` : "";
+  // 地图：谷歌地图或高德地图（高德在手机上会打开高德 App，没装就开网页版）
+  const MAPS = {
+    google: (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`,
+    amap: (q) => `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&src=jjtour&callnative=1`,
+  };
+  const MAP_KEY = "jj-tour-map";   // 新行程段默认用上次选的地图
+  const lastMap = () => { try { return localStorage.getItem(MAP_KEY) === "amap" ? "amap" : "google"; } catch (e) { return "google"; } };
+  // 地点链接：用这个行程段选的地图打开，旁边一个小链接可以换另一个地图
+  const mapLink = (place, provider = "google") => {
+    if (!place) return "";
+    const main = provider === "amap" ? "amap" : "google", other = main === "amap" ? "google" : "amap";
+    return `<a href="${MAPS[main](place)}" target="_blank" rel="noopener">📍 ${esc(place)}</a>
+      <span class="map-tag">${t(main === "amap" ? "mapAmap" : "mapGoogle")}</span>
+      <a class="map-alt" href="${MAPS[other](place)}" target="_blank" rel="noopener">${t(other === "amap" ? "openInAmap" : "openInGoogle")}</a>`;
+  };
   // ───────── 分组颜色 ─────────
   const isHex = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
   const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -742,7 +756,7 @@
         <div class="spread">
           <div>
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
-            ${s.location ? `<div class="small">${mapLink(s.location)}</div>` : ""}
+            ${s.location ? `<div class="small">${mapLink(s.location, s.map_provider)}</div>` : ""}
           </div>
           ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">${t("edit")}</button>
             <button class="btn sm danger" data-act="sdel">${t("delete")}</button></div>` : ""}
@@ -826,6 +840,12 @@
           <input name="title" type="text" maxlength="120" required value="${esc(v.title)}" placeholder="${esc(t("segTitlePh"))}">
           <label>${t("location")}</label>
           <input name="location" type="text" maxlength="200" value="${esc(v.location)}" placeholder="${esc(t("locationPh"))}">
+          <div class="map-choice" role="radiogroup" aria-label="${esc(t("mapChoice"))}">
+            <span class="muted small">${t("mapChoice")}</span>
+            <label class="inline"><input type="radio" name="map_provider" value="google" ${(v.map_provider || lastMap()) !== "amap" ? "checked" : ""}> ${t("mapGoogle")}</label>
+            <label class="inline"><input type="radio" name="map_provider" value="amap" ${(v.map_provider || lastMap()) === "amap" ? "checked" : ""}> ${t("mapAmap")}</label>
+            <a class="small map-test" target="_blank" rel="noopener" href="#">${t("mapPreview")}</a>
+          </div>
           <label>${t("details")}</label>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           <div class="row" style="margin-top:12px">
@@ -835,6 +855,17 @@
         </form>`;
       mount.replaceChildren(box);
       JJDatePicker.enhance(box);
+      // 「预览」链接：用现在选的地图打开输入的地点，保存前可以先确认找对了地方
+      const paintMapTest = () => {
+        const place = $("input[name=location]", box).value.trim();
+        const provider = $("input[name=map_provider]:checked", box)?.value === "amap" ? "amap" : "google";
+        const a = $(".map-test", box);
+        a.href = place ? MAPS[provider](place) : "#";
+        a.classList.toggle("hidden", !place);
+      };
+      box.addEventListener("input", paintMapTest);
+      box.addEventListener("change", paintMapTest);
+      paintMapTest();
       box.scrollIntoView({ behavior: "smooth", block: "center" });
       $("input[name=title]", box).focus();
       $("[data-cancel]", box).onclick = () => (s ? reload() : box.remove());
@@ -849,6 +880,10 @@
           location: f.location.value.trim(),
           details: f.details.value,
         };
+        // 还没运行新 schema 的数据库没有这一栏：选谷歌地图（默认）时就不发，免得保存失败
+        const provider = f.map_provider.value === "amap" ? "amap" : "google";
+        if (provider === "amap" || (s && "map_provider" in s)) row.map_provider = provider;
+        try { localStorage.setItem(MAP_KEY, provider); } catch (e) { /* 读写不了也没关系 */ }
         const btn = $("button[type=submit]", box);
         busy(btn, true);
         try {

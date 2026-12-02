@@ -140,6 +140,10 @@ create table if not exists public.segments (
   updated_at timestamptz not null default now(),
   updated_by uuid references public.profiles (id) on delete set null default auth.uid()
 );
+-- 地点用哪个地图打开：google（谷歌地图）或 amap（高德地图，中国大陆更准）
+alter table public.segments add column if not exists map_provider text not null default 'google';
+alter table public.segments drop constraint if exists segments_map_provider;
+alter table public.segments add constraint segments_map_provider check (map_provider in ('google', 'amap'));
 create index if not exists segments_plan_idx on public.segments (plan_id, day_date, start_time, sort_order);
 
 -- 行程段里的留言 / 意见。
