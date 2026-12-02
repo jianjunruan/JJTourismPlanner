@@ -164,7 +164,6 @@ tr.changed td { background: var(--warn-soft); }
 tr.to-delete td { background: var(--danger-soft); }
 tr.to-delete input { opacity: .55; text-decoration: line-through; }
 tr.to-delete .del-badge { display: inline-block; }
-.brand-img { width: 34px; height: 34px; object-fit: contain; border-radius: 8px; flex: none; }
 .gdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; flex: none; }
 .look { display: flex; flex-direction: column; gap: 6px; min-width: 190px; }
 .look input[type=color] { width: 46px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); cursor: pointer; }
@@ -264,3 +263,8 @@ dialog.info-dialog { width: min(640px, 94vw); max-height: 88vh; overflow-y: auto
 dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 .info-x { position: static; flex: none; }
 .visa-text { margin: 12px 0; line-height: 1.7; }
+
+/* 分组 logo：显示在分组标签和勾选框前面 */
+.badge.has-logo { display: inline-flex; align-items: center; gap: 4px; padding-left: 3px; }
+.badge-logo { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; flex: none; }
+.gmark { width: 16px; height: 16px; border-radius: 4px; object-fit: cover; vertical-align: -3px; margin-right: 4px; }
