@@ -302,6 +302,8 @@
   }
   const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
   // 点缩略图看大图
+  // 只放行 http(s) 网址，免得出现 javascript: 之类的链接
+  const safeUrl = (u) => (typeof u === "string" && /^https?:\/\/[^\s<>"]+$/i.test(u.trim()) ? u.trim() : "");
   // 文字里的网址变成可以点的链接（先转义再加链接）
   const linkify = (text) => esc(text).replace(/https?:\/\/[A-Za-z0-9\-._~:/?#@!$&%+=,*;]+/g, (m) => {
     const tail = (m.match(/[.,;:!?]+$/) || [""])[0], url = tail ? m.slice(0, -tail.length) : m;
@@ -685,6 +687,9 @@
           <label for="visa">🛂 ${t("visaTitle")}</label>
           <textarea id="visa" maxlength="5000" rows="6" placeholder="${esc(t("visaPh"))}">${esc(plan.visa_info || "")}</textarea>
           <div class="muted small">${t("visaHint")}</div>
+          <label for="acard">🛬 ${t("arrivalCard")}</label>
+          <input id="acard" type="text" inputmode="url" autocomplete="off" maxlength="500" value="${esc(plan.arrival_card_url || "")}" placeholder="https://…">
+          <div class="muted small">${t("arrivalCardHint")}</div>
           <div class="row" style="margin-top:14px">
             <button class="btn primary" type="submit">${id ? t("save") : t("create")}</button>
             ${id ? `<button class="btn danger" type="button" id="del">${t("deletePlan")}</button>` : ""}
@@ -790,6 +795,10 @@
       if (origin || (id && "origin" in plan)) row.origin = origin;
       const visa = $("#visa").value.trim();
       if (visa || (id && "visa_info" in plan)) row.visa_info = visa;
+      let acard = $("#acard").value.trim();
+      if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
+      if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
+      if (acard || (id && "arrival_card_url" in plan)) row.arrival_card_url = acard;
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
@@ -922,7 +931,8 @@
             ${plan.start_date && plan.end_date ? rangeInfoHtml(plan.start_date, plan.end_date) : ""}
             ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<a class="badge" href="#/user/${l.user_id}">${esc(l.profile?.display_name || "?")}</a>`).join("")}</div>` : ""}
           </div>
-          ${perm.can_manage || (plan.visa_info || "").trim() ? `<div class="row">
+          ${perm.can_manage || (plan.visa_info || "").trim() || safeUrl(plan.arrival_card_url) ? `<div class="row">
+            ${safeUrl(plan.arrival_card_url) ? `<a class="btn sm" href="${esc(safeUrl(plan.arrival_card_url))}" target="_blank" rel="noopener">🛬 ${t("arrivalCardBtn")}</a>` : ""}
             ${(plan.visa_info || "").trim() || perm.can_manage ? `<button type="button" class="btn sm" id="visa-btn">🛂 ${t("visaBtn")}</button>` : ""}
             ${perm.can_manage ? `<a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
             <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a>` : ""}</div>` : ""}
