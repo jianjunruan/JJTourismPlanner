@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- JJ 旅游计划 logo：飞机 + 金色航迹 + 小云 -->
+  <path d="M10 46 C 16 46, 20 42, 18 38 S 22 32, 28 34" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 5.5"/>
+  <path d="M40 50 C 37 50 35 48 36 45 C 33 45 32 42 34 40 C 36 37 40 38 41 40 C 43 38 47 39 47 42 C 50 42 51 45 49 48 C 48 49.5 46 50 45 50 Z" fill="#bae6fd"/>
+  <g transform="translate(36 26) rotate(45) translate(-32 -32)">
+    <path d="M32 6 C34 6 35 8 35 10 V22 L53 32 V36 L35 31 V42 L40 46 V49 L32 47 L24 49 V46 L29 42 V31 L11 36 V32 L29 22 V10 C29 8 30 6 32 6 Z" fill="#0369a1"/>
+  </g>
+</svg>

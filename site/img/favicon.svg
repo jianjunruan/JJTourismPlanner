@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 浏览器标签页图标：只有飞机，深色模式下变成亮天蓝 -->
+  <style>path{fill:#0369a1}@media (prefers-color-scheme:dark){path{fill:#7dd3fc}}</style>
+  <g transform="rotate(45 32 32)">
+    <path d="M32 2 C35 2 36 5 36 8 V22 L60 34 V40 L36 33 V46 L43 51 V56 L32 53 L21 56 V51 L28 46 V33 L4 40 V34 L28 22 V8 C28 5 29 2 32 2 Z"/>
+  </g>
+</svg>
