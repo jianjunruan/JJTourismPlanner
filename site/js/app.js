@@ -500,7 +500,11 @@
     const topBtn = document.getElementById("to-top");
     if (topBtn) {
       topBtn.setAttribute("aria-label", t("toTop")); topBtn.title = t("toTop");
-      topBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+      topBtn.onclick = () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        topBtn.classList.add("flying");                       // 小飞机往上飞走
+        setTimeout(() => topBtn.classList.remove("flying"), 700);
+      };
       const showTop = () => topBtn.classList.toggle("show", window.scrollY > 400);
       window.addEventListener("scroll", showTop, { passive: true }); showTop();
     }
