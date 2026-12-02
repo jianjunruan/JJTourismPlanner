@@ -114,7 +114,7 @@
   const linkError = hashParams.get("error_description");
   const cameFromEmail = /access_token=|error=/.test(startHash);
 
-  const sb = window.supabase.createClient(CFG.supabaseUrl.replace(/\/+$/, ""), CFG.supabaseAnonKey, {
+  const sb = window.supabase.createClient(CFG.supabaseUrl.replace(/\/+$/, "").replace(/\/(rest|auth)\/v1$/, ""), CFG.supabaseAnonKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "jj-tour-auth" },
   });
 

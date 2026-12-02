@@ -6,6 +6,6 @@ window.JJ_CONFIG = {
   version: "1.0.0",
   siteName: "JJ 旅游计划",
 
-  supabaseUrl: "",
-  supabaseAnonKey: "",
+  supabaseUrl: "https://yiqsamaaerfwtqepwcrq.supabase.co",
+  supabaseAnonKey: "sb_publishable_CNdYZn1HHiOZ5QiAu03Kyg_MqMaeyY2",
 };
