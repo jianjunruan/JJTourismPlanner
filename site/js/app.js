@@ -293,11 +293,11 @@
   const PHOTO_MAX = 3;
   const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
   // 手机照片通常好几 MB：先缩小到最长边 1600px、存成 JPEG，上传快、也省免费空间
-  async function shrinkImage(file) {
+  async function shrinkImage(file, max = 1600) {
     try {
       const bmp = await createImageBitmap(file);
-      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-      if (scale === 1 && file.size <= 1.5e6 && PHOTO_TYPES[file.type]) return { blob: file, type: file.type };
+      const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      if (scale === 1 && file.size <= (max >= 1600 ? 1.5e6 : 2e5) && PHOTO_TYPES[file.type]) return { blob: file, type: file.type };
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(bmp.width * scale);
       canvas.height = Math.round(bmp.height * scale);
@@ -305,7 +305,7 @@
       ctx.fillStyle = "#ffffff";   // 透明的 PNG 转 JPEG 时垫白底
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.82));
+      const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", max >= 1600 ? 0.82 : 0.75));
       if (!blob) throw new Error("toBlob");
       return { blob, type: "image/jpeg" };
     } catch (e) {
@@ -314,19 +314,61 @@
       throw new Error(t("photoUnreadable"));
     }
   }
-  // 一次拿到多张图片的链接（1 小时内有效）；拿不到（例如数据库还没更新）就当作没有图片
+  // ── 图片加载优化 ──
+  // 1) 每张图片上传时多存一张小图「…_t.jpg」，列表和缩略图都用小图，点开才加载原图；旧图片没有小图就用原图
+  // 2) 签名链接存起来重复用（6 小时有效），同一张图片的网址不变，浏览器就能直接用缓存，不用每次重新下载
+  // 3) 上传时告诉浏览器这张图片可以缓存一年（文件名每次都不一样，不会拿到旧图）
+  const thumbOf = (p) => p.replace(/\.(jpg|png|webp)$/, "_t.jpg");
+  const SIGN_TTL = 6 * 3600, SIGN_KEY = "jj-tour-signed";
+  let signCache = {};
+  try { signCache = JSON.parse(localStorage.getItem(SIGN_KEY) || "{}") || {}; } catch (e) { signCache = {}; }
+  const saveSignCache = () => {
+    const now = Date.now();
+    const keep = Object.entries(signCache).filter(([, v]) => v.exp > now).sort((a, b) => b[1].exp - a[1].exp).slice(0, 600);
+    signCache = Object.fromEntries(keep);
+    try { localStorage.setItem(SIGN_KEY, JSON.stringify(signCache)); } catch (e) { /* 存不了也没关系 */ }
+  };
+  const clearSignCache = () => { signCache = {}; try { localStorage.removeItem(SIGN_KEY); } catch (e) { /* 没关系 */ } };
+  // 一次拿到多张图片的链接；还有半小时以上有效的就直接用存起来的。拿不到（例如没有小图）就当作没有
   async function signPhotos(paths) {
-    if (!paths.length) return {};
-    try {
-      const { data, error } = await sb.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 3600);
-      if (error) throw error;
-      return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
-    } catch (e) { console.warn(e); return {}; }
+    const list = [...new Set(paths.filter(Boolean))];
+    if (!list.length) return {};
+    const now = Date.now();
+    const need = list.filter((p) => !(signCache[p] && signCache[p].exp - now > 30 * 60 * 1000));
+    if (need.length) {
+      try {
+        const { data, error } = await sb.storage.from(PHOTO_BUCKET).createSignedUrls(need, SIGN_TTL);
+        if (error) throw error;
+        need.forEach((p, i) => { signCache[p] = { url: (data && data[i] && data[i].signedUrl) || "", exp: now + SIGN_TTL * 1000 }; });
+        saveSignCache();
+      } catch (e) { console.warn(e); }
+    }
+    return Object.fromEntries(list.filter((p) => signCache[p] && signCache[p].url).map((p) => [p, signCache[p].url]));
   }
+  // 原图和小图的链接：小图没有就用原图
+  async function signWithThumbs(paths) {
+    const urls = await signPhotos([...paths, ...paths.map(thumbOf)]);
+    const full = {}, small = {};
+    for (const p of paths) if (urls[p]) { full[p] = urls[p]; small[p] = urls[thumbOf(p)] || urls[p]; }
+    return { full, small };
+  }
+  // 上传一张图片（原图 + 小图）
+  async function uploadImage(path, file, thumbMax = 480) {
+    const { blob, type } = await shrinkImage(file);
+    const realPath = path.replace(/\.jpg$/, "." + PHOTO_TYPES[type]);
+    await q(sb.storage.from(PHOTO_BUCKET).upload(realPath, blob, { contentType: type, upsert: false, cacheControl: "31536000" }));
+    try {
+      const small = await shrinkImage(file, thumbMax);
+      await sb.storage.from(PHOTO_BUCKET).upload(thumbOf(realPath), small.blob, { contentType: "image/jpeg", upsert: false, cacheControl: "31536000" });
+    } catch (e) { /* 小图传不上没关系，会用原图 */ }
+    return { path: realPath, blob };
+  }
+  // Wikimedia 的图片用较小的尺寸（960px 足够显示封面）
+  const lighterImage = (u) => (/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u) ? u.replace(/\/(\d{4,})px-/, (m, w) => (Number(w) > 960 ? "/960px-" : m)) : u);
   const newId = () => (crypto.randomUUID ? crypto.randomUUID()
     : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
   const cssUrl = (u) => `url("${String(u).replace(/["\\\n\r]/g, "")}")`;
-  const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
+  const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove([...paths, ...paths.map(thumbOf)]).catch(() => {}); };
   // 点缩略图看大图
   // 只放行 http(s) 网址，免得出现 javascript: 之类的链接
   const safeHttpsUrl = (u) => (typeof u === "string" && /^https:\/\/[^\s<>"]+$/i.test(u.trim()) ? u.trim() : "");
@@ -414,7 +456,7 @@
     const prevUser = session?.user?.id || null;
     session = s;
     if (event === "PASSWORD_RECOVERY") recoveryMode = true;
-    if (event === "SIGNED_OUT") { me = null; meFor = null; }
+    if (event === "SIGNED_OUT") { me = null; meFor = null; clearSignCache(); }
     // 切回这个标签页时 supabase 也会发 SIGNED_IN，那时用户没变就不要刷新页面（免得打了一半的留言被清掉）。
     const userChanged = (s?.user?.id || null) !== prevUser;
     // 不能在这个回调里直接 await supabase（会卡住），所以放到下一轮再刷新页面。
@@ -647,7 +689,7 @@
     const upcoming = plans.filter((x) => !x.end_date || x.end_date >= today);
     const past = plans.filter((x) => x.end_date && x.end_date < today);
     const noAccess = p.pending && plans.length === 0;
-    const bgUrls = await signPhotos(plans.map((x) => x.bg_path).filter(Boolean));
+    const bgUrls = (await signWithThumbs(plans.map((x) => x.bg_path).filter(Boolean))).small;
     const card = (x) => `
       <a class="card plan-card${bgUrls[x.bg_path] ? " has-bg" : ""}" href="#/plan/${x.id}"${bgUrls[x.bg_path] ? ` style="--plan-bg:${esc(cssUrl(bgUrls[x.bg_path]))}"` : ""}>
         <h3>${esc(x.title)}</h3>
@@ -817,7 +859,7 @@
     const paintBg = async () => {
       const box = $("#bg-prev");
       let url = bgPath ? bgLocal[bgPath] : "";
-      if (bgPath && !url) url = (await signPhotos([bgPath]))[bgPath] || "";
+      if (bgPath && !url) url = (await signWithThumbs([bgPath])).small[bgPath] || "";
       box.classList.toggle("has-bg", !!url);
       box.style.setProperty("--plan-bg", url ? cssUrl(url) : "none");
       box.innerHTML = bgBusy ? `<span class="small">${t("photoUploading")}</span>` : url ? "" : `<span class="muted small">${t("noBg")}</span>`;
@@ -831,9 +873,7 @@
       if (!file) return;
       bgBusy = true; paintBg();
       try {
-        const { blob, type } = await shrinkImage(file);
-        const path = `${planId}/bg-${newId()}.${PHOTO_TYPES[type]}`;
-        await q(sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: type, upsert: false }));
+        const { path, blob } = await uploadImage(`${planId}/bg-${newId()}.jpg`, file, 960);
         uploadedBg.push(path);
         bgLocal[path] = URL.createObjectURL(blob);
         bgPath = path;
@@ -937,8 +977,8 @@
       : [];
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
-    const photoUrls = await signPhotos([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
-    const planBg = plan.bg_path ? photoUrls[plan.bg_path] : "";
+    const { full: photoUrls, small: photoSmall } = await signWithThumbs([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
+    const planBg = plan.bg_path ? photoSmall[plan.bg_path] : "";
 
     // 按日期分组
     const days = [];
@@ -996,13 +1036,13 @@
     const segHtml = (s) => {
       const cs = bySeg[s.id] || [];
       const time = s.start_time ? `${fmtTime(s.start_time)}${s.end_time ? "–" + fmtTime(s.end_time) : ""}` : "";
-      const cover = safeHttpsUrl(s.cover_url);
+      const cover = lighterImage(safeHttpsUrl(s.cover_url));
       const src = safeUrl(s.cover_source);
       return `
       <div class="card seg" id="seg-${s.id}" data-sid="${s.id}">
         ${cover ? `<figure class="seg-cover">
           <button type="button" class="seg-cover-btn" data-photo="${esc(cover)}" aria-label="${esc(t("coverOf", { title: s.title }))}">
-            <img src="${esc(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
+            <img src="${esc(cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>
           ${s.cover_credit || src ? `<figcaption>📷 ${src ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(s.cover_credit || t("coverSource"))}</a>` : esc(s.cover_credit)}</figcaption>` : ""}
         </figure>` : ""}
         <div class="spread">
@@ -1018,7 +1058,7 @@
         ${s.details ? `<div class="pre" style="margin-top:8px">${esc(s.details)}</div>` : ""}
         ${(s.photos || []).some((p) => photoUrls[p]) ? `<div class="seg-photos">${(s.photos || []).filter((p) => photoUrls[p]).map((p, i) =>
           `<button type="button" class="seg-photo" data-photo="${esc(photoUrls[p])}" aria-label="${esc(t("photoN", { title: s.title, n: i + 1 }))}">
-            <img src="${esc(photoUrls[p])}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
+            <img src="${esc(photoSmall[p])}" alt="" loading="lazy" decoding="async" width="240" height="180"></button>`).join("")}</div>` : ""}
         <div class="comments">
           <div class="muted small">💬 ${t("commentsCount", { n: cs.length })}</div>
           ${cs.map(commentHtml).join("")}
@@ -1123,13 +1163,13 @@
             <label class="inline"><input type="radio" name="map_provider" value="amap" ${(v.map_provider || lastMap()) === "amap" ? "checked" : ""}> ${t("mapAmap")}</label>
             <a class="small map-test" target="_blank" rel="noopener" href="#">${t("mapPreview")}</a>
           </div>
-          <label>${t("details")}</label>
           <div class="grid2">
             <div><label>🚩 ${t("meetTime")}</label><input name="meet_time" type="time" value="${esc(fmtTime(v.meet_time))}"></div>
             <div><label>🚩 ${t("meetPoint")}</label><input name="meet_point" type="text" maxlength="120" value="${esc(v.meet_point || "")}" placeholder="${esc(t("meetPointPh"))}"></div>
           </div>
           <label>📝 ${t("ttNote")}</label>
           <input name="tt_note" type="text" maxlength="120" value="${esc(v.tt_note || "")}" placeholder="${esc(t("ttNotePh"))}">
+          <label>${t("details")}</label>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           ${perm.can_manage ? `<label>💰 ${t("segBudget", { c: bCur, b: plan.budget_per_person === false ? t("wholeGroup") : t("perPerson") })}</label>
           <input name="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(v.budget) ? esc(String(Number(v.budget))) : ""}" placeholder="${esc(t("segBudgetPh"))}">` : ""}
@@ -1168,7 +1208,7 @@
       const startPhotos = Array.isArray(v.photos) ? [...v.photos] : [];
       let photos = [...startPhotos];
       const uploadedNow = [];                       // 这次上传的，没保存就删掉
-      const localUrl = { ...photoUrls };            // 路径 → 可以显示的链接
+      const localUrl = { ...photoSmall };           // 路径 → 可以显示的链接（小图）
       let uploading = 0;
       const paintPhotos = () => {
         $(".photo-edit", box).innerHTML = photos.map((p, i) => `
@@ -1191,9 +1231,7 @@
         for (const file of files.slice(0, Math.max(0, room))) {
           uploading++; paintPhotos();
           try {
-            const { blob, type } = await shrinkImage(file);
-            const path = `${id}/${crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)}.${PHOTO_TYPES[type]}`;
-            await q(sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: type, upsert: false }));
+            const { path, blob } = await uploadImage(`${id}/${newId()}.jpg`, file);
             uploadedNow.push(path);
             localUrl[path] = URL.createObjectURL(blob);
             photos.push(path);
