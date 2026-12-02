@@ -14,6 +14,17 @@
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const I18N = window.JJI18n;
   const t = I18N.t;
+  // 加载中：一架小飞机在云里飞
+  const PLANE_PATH = "M32 6 C34 6 35 8 35 10 V22 L53 32 V36 L35 31 V42 L40 46 V49 L32 47 L24 49 V46 L29 42 V31 L11 36 V32 L29 22 V10 C29 8 30 6 32 6 Z";
+  const loaderHtml = (text = t("loading")) => `
+    <div class="loader" role="status" aria-live="polite">
+      <div class="loader-sky" aria-hidden="true">
+        <span class="loader-cloud c1"></span><span class="loader-cloud c2"></span><span class="loader-cloud c3"></span>
+        <span class="loader-trail"></span>
+        <svg class="loader-plane" viewBox="0 0 64 64"><path d="${PLANE_PATH}" transform="rotate(90 32 32)"/></svg>
+      </div>
+      <div class="loader-text">${esc(text)}</div>
+    </div>`;
   const gName = I18N.groupName;
   const gDesc = I18N.groupDesc;
   const isUuid = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s || "");
@@ -694,7 +705,7 @@
   // ───────── 计划列表 ─────────
   async function viewPlans() {
     const p = me.perms;
-    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+    main.innerHTML = `${loaderHtml()}`;
     const plans = await q(sb.from("plans").select("*")
       .order("start_date", { ascending: true, nullsFirst: false }).order("created_at"));
     const today = new Date().toISOString().slice(0, 10);
@@ -970,7 +981,7 @@
   // load.soft：同一个计划重新加载，不先清空页面（页面不会跳到最上面）；load.focus：加载完滚到这个行程段
   async function viewPlan(id, load = {}) {
     const keepY = window.scrollY;
-    if (!load.soft) main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+    if (!load.soft) main.innerHTML = `${loaderHtml()}`;
     const [plan, perm] = await Promise.all([
       q(sb.from("plans").select("*").eq("id", id).maybeSingle()),
       q(sb.rpc("plan_permissions", { p: id })),
@@ -1384,7 +1395,7 @@
   // ───────── 计划可见范围 + 领队 ─────────
   async function viewAccess(id) {
     if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">${t("onlyManagersAccess")}</div>`);
-    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+    main.innerHTML = `${loaderHtml()}`;
     const [plan, groups, users, access, leaders] = await Promise.all([
       q(sb.from("plans").select("id, title").eq("id", id).maybeSingle()),
       q(sb.from("groups").select("*").order("sort_order").order("name")),
@@ -1502,7 +1513,7 @@
         <a href="#/admin/users" class="${tab === "users" ? "active" : ""}">${t("tabUsers")}</a>
         <a href="#/admin/groups" class="${tab === "groups" ? "active" : ""}">${t("tabGroups")}</a>
       </div>
-      <div id="tab"><p class="muted">${t("loading")}</p></div>`;
+      <div id="tab">${loaderHtml()}</div>`;
     main.onclick = null;
     main.onchange = null;
     if (tab === "groups") return adminGroups($("#tab"));
@@ -1907,7 +1918,7 @@
 
   // ───────── 个人资料页（登录的人都能看） ─────────
   async function viewUser(id) {
-    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+    main.innerHTML = `${loaderHtml()}`;
     const u = await q(sb.from("profiles").select("*").eq("id", id).maybeSingle());
     if (!u) return (main.innerHTML = `<div class="notice error">${t("userNotFound")}</div>`);
     const name = u.display_name || t("noName");
