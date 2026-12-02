@@ -115,3 +115,9 @@ dialog.dp-dlg[open] { animation: dp-in 0.22s ease-out; }
 .dp-clear:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
 .dp-clear:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .dp-clear[hidden] { display: none; }
+
+/* 窗口不够高时，日历可以上下滑动，下面的假期列表和「今天 / 不设日期」按钮不会被切掉 */
+dialog.dp-dlg { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 600px) {
+  dialog.dp-dlg { max-height: calc(100vh - 8px); max-height: calc(100dvh - 8px); }
+}
