@@ -365,3 +365,11 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 @keyframes loader-trail { 0%, 100% { transform: translateY(-5px); } 50% { transform: translateY(5px); } }
 @keyframes loader-cloud { from { left: 100%; } to { left: -60px; } }
 @media (prefers-reduced-motion: reduce) { .loader-plane, .loader-trail, .loader-cloud { animation: none; } .loader-cloud { left: 30%; } .loader-cloud.c2 { left: 70%; } }
+
+/* 回到顶部：向上飞的小飞机 */
+.to-top { display: grid; place-items: center; padding: 0; }
+.to-top svg { width: 26px; height: 26px; fill: currentColor; transition: transform .25s; }
+.to-top:hover svg, .to-top:focus-visible svg { transform: translateY(-4px); }
+.to-top.flying svg { animation: to-top-fly .5s ease-in forwards; }
+@keyframes to-top-fly { to { transform: translateY(-40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .to-top.flying svg { animation: none; } }
