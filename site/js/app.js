@@ -302,6 +302,32 @@
   }
   const removePhotos = (paths) => { if (paths.length) sb.storage.from(PHOTO_BUCKET).remove(paths).catch(() => {}); };
   // 点缩略图看大图
+  // 文字里的网址变成可以点的链接（先转义再加链接）
+  const linkify = (text) => esc(text).replace(/https?:\/\/[A-Za-z0-9\-._~:/?#@!$&%+=,*;]+/g, (m) => {
+    const tail = (m.match(/[.,;:!?]+$/) || [""])[0], url = tail ? m.slice(0, -tail.length) : m;
+    return `<a href="${url}" target="_blank" rel="noopener">${url}</a>${tail}`;
+  });
+  // 签证流程弹窗
+  let infoBox = null;
+  function showVisa(plan, canEdit) {
+    if (!infoBox) {
+      infoBox = document.createElement("dialog");
+      infoBox.className = "info-dialog";
+      infoBox.addEventListener("click", (e) => { if (e.target === infoBox || e.target.closest("[data-close]")) infoBox.close(); });
+      document.body.appendChild(infoBox);
+    }
+    const text = (plan.visa_info || "").trim();
+    infoBox.innerHTML = `
+      <div class="spread"><h2 style="margin:0">🛂 ${t("visaTitle")}</h2>
+        <button type="button" class="lightbox-x info-x" data-close aria-label="${esc(t("close"))}">×</button></div>
+      <div class="muted small">${esc(plan.title)}${routeText(plan) ? " · " + esc(routeText(plan)) : ""}</div>
+      ${text ? `<div class="pre visa-text">${linkify(text)}</div><p class="muted small">${t("visaDisclaimer")}</p>`
+        : `<p class="muted">${t("visaEmpty")}</p>`}
+      <div class="row" style="justify-content:flex-end">
+        ${canEdit ? `<a class="btn sm" href="#/plan/${plan.id}/edit" data-close>✏️ ${t("visaEdit")}</a>` : ""}
+        <button type="button" class="btn sm primary" data-close>${t("close")}</button></div>`;
+    infoBox.showModal();
+  }
   let lightbox = null;
   function openPhoto(url, alt) {
     if (!lightbox) {
@@ -656,6 +682,9 @@
           </div>
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
+          <label for="visa">🛂 ${t("visaTitle")}</label>
+          <textarea id="visa" maxlength="5000" rows="6" placeholder="${esc(t("visaPh"))}">${esc(plan.visa_info || "")}</textarea>
+          <div class="muted small">${t("visaHint")}</div>
           <div class="row" style="margin-top:14px">
             <button class="btn primary" type="submit">${id ? t("save") : t("create")}</button>
             ${id ? `<button class="btn danger" type="button" id="del">${t("deletePlan")}</button>` : ""}
@@ -759,6 +788,8 @@
       // 出发地点同理：数据库还没加这一栏时，没填就不发
       const origin = $("#origin").value.trim();
       if (origin || (id && "origin" in plan)) row.origin = origin;
+      const visa = $("#visa").value.trim();
+      if (visa || (id && "visa_info" in plan)) row.visa_info = visa;
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
@@ -891,11 +922,12 @@
             ${plan.start_date && plan.end_date ? rangeInfoHtml(plan.start_date, plan.end_date) : ""}
             ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<a class="badge" href="#/user/${l.user_id}">${esc(l.profile?.display_name || "?")}</a>`).join("")}</div>` : ""}
           </div>
-          ${perm.can_manage ? `<div class="row">
-            <a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
-            <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a></div>` : ""}
+          ${perm.can_manage || (plan.visa_info || "").trim() ? `<div class="row">
+            ${(plan.visa_info || "").trim() || perm.can_manage ? `<button type="button" class="btn sm" id="visa-btn">🛂 ${t("visaBtn")}</button>` : ""}
+            ${perm.can_manage ? `<a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
+            <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a>` : ""}</div>` : ""}
         </div>
-        ${plan.description ? `<div class="pre" style="margin-top:10px">${esc(plan.description)}</div>` : ""}
+        ${plan.description ? `<div class="pre" style="margin-top:10px">${linkify(plan.description)}</div>` : ""}
       </div>
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
@@ -903,6 +935,8 @@
       ${days.map((d) => `<section class="day">${dayHead(d.key)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
     const reload = () => viewPlan(id);
+    const vb = $("#visa-btn");
+    if (vb) vb.onclick = () => showVisa(plan, perm.can_manage);
 
     // 行程段表单（新建或修改）
     const segForm = (s, mount) => {
