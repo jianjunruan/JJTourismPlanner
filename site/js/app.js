@@ -519,7 +519,8 @@
     ]);
     me = { ...(profile || { id: session.user.id, display_name: "" }), perms };
     meFor = session.user.id;
-    applyTheme(perms.theme_color, perms.theme_logo);
+    // 分组颜色只用在分组标签上，不改网站的主题颜色
+    applyTheme(null, null);
     return me;
   }
 
