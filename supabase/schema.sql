@@ -536,7 +536,8 @@ grant execute on function
   public.has_comment_role(), public.is_plan_leader(uuid), public.can_view_plan(uuid), public.can_edit_plan(uuid),
   public.can_comment_plan(uuid), public.plan_of_segment(uuid), public.my_permissions(), public.plan_permissions(uuid),
   public.admin_list_users(), public.admin_set_user_groups(uuid, uuid[]),
-  public.set_plan_access(uuid, jsonb, uuid[]), public.admin_save_user_groups(jsonb), public.admin_save_groups(jsonb)
+  public.set_plan_access(uuid, jsonb, uuid[]), public.admin_save_user_groups(jsonb), public.admin_save_groups(jsonb),
+  public.interests_ok(text[])   -- 保存喜好时数据库要用它检查（Supabase 关了自动开放时必须明确授权）
 to authenticated;
 
 -- 分组 logo：公开的 Storage 桶 group-logos（PNG / JPG / WebP / SVG，最大 1 MB）。

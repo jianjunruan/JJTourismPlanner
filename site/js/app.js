@@ -1179,8 +1179,11 @@
           <label for="bio">${t("bio")}</label>
           <textarea id="bio" maxlength="500" rows="4" placeholder="${esc(t("bioPh"))}">${esc(me.bio || "")}</textarea>
           <div class="muted small" id="bio-count" style="text-align:right"></div>
-          <label for="interest-input">${t("interests")}</label>
-          <div class="chips" id="chips"></div>
+          <div class="row" style="justify-content:space-between;margin-top:10px">
+            <label for="interest-input" style="margin:0">${t("interests")}</label>
+            <span class="muted small" id="interest-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="chips" id="chips" style="margin-top:4px"></div>
           <div class="row" style="margin-top:8px">
             <input id="interest-input" type="text" maxlength="200" placeholder="${esc(t("interestsPh"))}" style="flex:1;min-width:160px">
             <button class="btn" type="button" id="add-interest">＋ ${t("addInterest")}</button>
@@ -1199,8 +1202,35 @@
           <button class="btn primary" type="submit" style="margin-top:12px">${t("changePassword")}</button>
         </form>
       </div>`;
-    // 喜好：一个个气泡，× 删除；输入框按回车或点「添加」加一个
+    // 喜好：一个个气泡，× 删除；输入框按回车或点「添加」加一个。每次加或删都马上自动保存。
     let interests = Array.isArray(me.interests) ? [...me.interests] : [];
+    let savedInterests = [...interests];
+    let saveChain = Promise.resolve();   // 一次存完再存下一次，快速连点也不会乱序
+    const status = (text, cls = "") => {
+      const el = $("#interest-status");
+      if (!el) return;
+      el.textContent = text;
+      el.className = `small ${cls || "muted"}`;
+    };
+    const autoSave = () => {
+      const want = [...interests];
+      status(t("autoSaving"));
+      saveChain = saveChain.then(async () => {
+        try {
+          await q(sb.from("profiles").update({ interests: want }).eq("id", me.id));
+          savedInterests = want;
+          me.interests = want;
+          if (JSON.stringify(interests) === JSON.stringify(want)) status(t("autoSaved"), "ok-text");
+        } catch (e) {
+          console.error(e);
+          // 没存进去：气泡恢复成数据库里的样子，并显示原因
+          interests = [...savedInterests];
+          if ($("#chips")) paintChips();
+          status(t("autoSaveFailed", { msg: errText(e) }), "error-text");
+          toast(t("autoSaveFailed", { msg: errText(e) }), true);
+        }
+      });
+    };
     const paintChips = () => {
       $("#chips").innerHTML = interests.length
         ? interests.map((x, i) => interestChip(x, i, `<button type="button" class="chip-x" data-rm="${i}" aria-label="${esc(t("removeInterest", { x }))}">×</button>`)).join("")
@@ -1219,6 +1249,7 @@
       input.value = "";
       paintChips();
       input.focus();
+      if (JSON.stringify(interests) !== JSON.stringify(savedInterests)) autoSave();
     };
     const paintCount = () => ($("#bio-count").textContent = `${[...$("#bio").value].length} / 500`);
     paintChips();
@@ -1230,12 +1261,13 @@
     };
     $("#chips").onclick = (e) => {
       const b = e.target.closest("[data-rm]");
-      if (b) { interests.splice(Number(b.dataset.rm), 1); paintChips(); }
+      if (b) { interests.splice(Number(b.dataset.rm), 1); paintChips(); autoSave(); }
     };
+    // 下面的按钮只存名称和简介（喜好已经自动保存了）
     $("#fprofile").onsubmit = async (ev) => {
       ev.preventDefault();
-      if ($("#interest-input").value.trim()) addInterest(); // 输入框里还有没加进去的，也一起加上
-      const row = { display_name: $("#dname").value.trim(), bio: $("#bio").value.trim(), interests };
+      if ($("#interest-input").value.trim()) addInterest(); // 输入框里还有没加进去的，也加上（会自动保存）
+      const row = { display_name: $("#dname").value.trim(), bio: $("#bio").value.trim() };
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
