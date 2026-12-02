@@ -431,6 +431,14 @@
     else if (cameFromEmail && session && !recoveryMode) toast(t("emailConfirmed"));
     started = true;
     window.addEventListener("hashchange", route);
+    // 右下角「回到顶部」：往下滚一段才出现
+    const topBtn = document.getElementById("to-top");
+    if (topBtn) {
+      topBtn.setAttribute("aria-label", t("toTop")); topBtn.title = t("toTop");
+      topBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+      const showTop = () => topBtn.classList.toggle("show", window.scrollY > 400);
+      window.addEventListener("scroll", showTop, { passive: true }); showTop();
+    }
     route();
   })();
 
@@ -907,8 +915,10 @@
   }
 
   // ───────── 计划详情：行程段 + 留言 ─────────
-  async function viewPlan(id) {
-    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+  // load.soft：同一个计划重新加载，不先清空页面（页面不会跳到最上面）；load.focus：加载完滚到这个行程段
+  async function viewPlan(id, load = {}) {
+    const keepY = window.scrollY;
+    if (!load.soft) main.innerHTML = `<p class="muted">${t("loading")}</p>`;
     const [plan, perm] = await Promise.all([
       q(sb.from("plans").select("*").eq("id", id).maybeSingle()),
       q(sb.rpc("plan_permissions", { p: id })),
@@ -980,6 +990,7 @@
           <button type="button" class="linkbtn tt-title" data-goto="${s.id}">${esc(s.title)}</button>
           ${s.location ? `<div class="small"><a href="${MAPS[s.map_provider === "amap" ? "amap" : "google"](s.location)}" target="_blank" rel="noopener">📍 ${esc(s.location)}</a></div>` : ""}
           ${meetHtml(s)}
+          ${s.tt_note ? `<div class="small tt-note">📝 ${esc(s.tt_note)}</div>` : ""}
         </div></div>`;
     };
     const segHtml = (s) => {
@@ -1045,7 +1056,6 @@
     main.innerHTML = `
       <p><a href="#/">${t("allPlans")}</a></p>
       <div class="card">
-        ${planBg ? `<div class="plan-hero" style="--plan-bg:${esc(cssUrl(planBg))}"></div>` : ""}
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
@@ -1060,7 +1070,8 @@
             <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a>` : ""}</div>` : ""}
         </div>
         ${budgetHtml}
-        ${plan.description ? `<div class="pre" style="margin-top:10px">${linkify(plan.description)}</div>` : ""}
+        ${planBg ? `<div class="desc-bg" style="--plan-bg:${esc(cssUrl(planBg))}">${plan.description ? `<div class="pre">${linkify(plan.description)}</div>` : ""}</div>`
+          : plan.description ? `<div class="pre" style="margin-top:10px">${linkify(plan.description)}</div>` : ""}
       </div>
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
@@ -1072,7 +1083,15 @@
         ? `<div class="card timetable">${days.map((d) => `<section class="tt-day">${dayHead(d.key, d.items)}${d.items.map(ttRow).join("")}</section>`).join("")}</div>`
         : days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
-    const reload = () => viewPlan(id);
+    const reload = (o = {}) => viewPlan(id, { soft: true, ...o });
+    // 重新加载后回到原来的位置：有指定行程段就滚到那一段，没有就回到原来的高度
+    if (load.soft) {
+      const el = load.focus && document.getElementById("seg-" + load.focus);
+      if (el) {
+        el.scrollIntoView({ block: "center" });
+        el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600);
+      } else window.scrollTo(0, keepY);
+    }
     const vb = $("#visa-btn");
     if (vb) vb.onclick = () => showVisa(plan, perm.can_manage);
 
@@ -1109,6 +1128,8 @@
             <div><label>🚩 ${t("meetTime")}</label><input name="meet_time" type="time" value="${esc(fmtTime(v.meet_time))}"></div>
             <div><label>🚩 ${t("meetPoint")}</label><input name="meet_point" type="text" maxlength="120" value="${esc(v.meet_point || "")}" placeholder="${esc(t("meetPointPh"))}"></div>
           </div>
+          <label>📝 ${t("ttNote")}</label>
+          <input name="tt_note" type="text" maxlength="120" value="${esc(v.tt_note || "")}" placeholder="${esc(t("ttNotePh"))}">
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           ${perm.can_manage ? `<label>💰 ${t("segBudget", { c: bCur, b: plan.budget_per_person === false ? t("wholeGroup") : t("perPerson") })}</label>
           <input name="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(v.budget) ? esc(String(Number(v.budget))) : ""}" placeholder="${esc(t("segBudgetPh"))}">` : ""}
@@ -1185,7 +1206,7 @@
       $("input[name=title]", box).focus();
       $("[data-cancel]", box).onclick = () => {
         removePhotos(uploadedNow);                  // 取消了：这次上传的图片删掉
-        s ? reload() : box.remove();
+        s ? reload({ focus: s.id }) : box.remove();
       };
       $("form", box).onsubmit = async (ev) => {
         ev.preventDefault();
@@ -1214,18 +1235,21 @@
         if (cu || cc || cs || (s && "cover_url" in s)) Object.assign(row, { cover_url: cu, cover_credit: cc, cover_source: cs });
         const mt = f.meet_time.value || null, mp = f.meet_point.value.trim();
         if (mt || mp || (s && "meet_point" in s)) Object.assign(row, { meet_time: mt, meet_point: mp });
+        const tn = f.tt_note.value.trim();
+        if (tn || (s && "tt_note" in s)) row.tt_note = tn;
         if (uploading) return toast(t("photoWait"), true);
         // 同样：没用图片功能、数据库也还没有这一栏时不发
         if (photos.length || startPhotos.length || (s && "photos" in s)) row.photos = photos;
         const btn = $("button[type=submit]", box);
         busy(btn, true);
         try {
+          let focus = s?.id;
           if (s) await q(sb.from("segments").update(row).eq("id", s.id));
-          else await q(sb.from("segments").insert({ ...row, plan_id: id }));
+          else focus = (await q(sb.from("segments").insert({ ...row, plan_id: id }).select("id").single()))?.id;
           // 不再用的图片文件删掉：移除的旧图，和这次上传了又移除的
           removePhotos([...startPhotos, ...uploadedNow].filter((p) => !photos.includes(p)));
           toast(t("saved"));
-          reload();
+          reload({ focus });
         } catch (e) { fail(e); busy(btn, false); }
       };
     };
@@ -1237,10 +1261,8 @@
       if (vs) { setView(vs.dataset.view); return reload(); }
       const go2 = ev.target.closest("[data-goto]");
       if (go2) {
-        setView("detail"); await reload();
-        const el = document.getElementById("seg-" + go2.dataset.goto);
-        if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
-        return;
+        setView("detail");
+        return reload({ focus: go2.dataset.goto });
       }
       const ph = ev.target.closest("[data-photo]");
       if (ph) return openPhoto(ph.dataset.photo, ph.getAttribute("aria-label"));
@@ -1264,7 +1286,7 @@
           const cid = btn.closest("[data-cid]").dataset.cid;
           if (!confirm(t("confirmDeleteComment"))) return;
           await q(sb.from("comments").delete().eq("id", cid));
-          reload();
+          reload({ focus: seg?.id });
         } else if (act === "cedit") {
           const cEl = btn.closest("[data-cid]");
           const c = comments.find((x) => x.id === cEl.dataset.cid);
@@ -1276,7 +1298,7 @@
             e2.preventDefault();
             try {
               await q(sb.from("comments").update({ body: $("textarea", body).value.trim() }).eq("id", c.id));
-              reload();
+              reload({ focus: seg?.id });
             } catch (e) { fail(e); }
           };
         }
@@ -1295,8 +1317,7 @@
         busy(btn, true);
         try {
           await q(sb.from("comments").insert({ segment_id: sid, body }));
-          await reload();
-          document.getElementById(`seg-${sid}`)?.scrollIntoView({ block: "center" });
+          await reload({ focus: sid });
         } catch (e) { fail(e); busy(btn, false); }
       };
     });
