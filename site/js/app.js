@@ -121,6 +121,18 @@
     google: (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`,
     amap: (q) => `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&src=jjtour&callnative=1`,
   };
+  const DAY_COLORS = ["#0ea5e9", "#f97316", "#16a34a", "#db2777", "#7c3aed", "#ca8a04", "#0891b2", "#dc2626", "#4f46e5", "#059669"];
+  // 用一个字串（例如计划 id）当种子打乱顺序：看起来随机，但每次打开都一样
+  const shuffled = (arr, seed) => {
+    let h = 2166136261;
+    for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+      const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
   const VIEW_KEY = "jj-tour-view";  // 计划页：详细 / 时间表
   const getView = () => { try { return localStorage.getItem(VIEW_KEY) === "timetable" ? "timetable" : "detail"; } catch (e) { return "detail"; } };
   const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 读写不了也没关系 */ } };
@@ -1000,6 +1012,13 @@
       </div>`;
 
     const view = getView();
+    // 每天一个颜色：颜色顺序按计划随机打乱（同一个计划每次都一样），相邻的几天颜色一定不同
+    const dayColors = shuffled(DAY_COLORS, id);
+    const dayStyle = (i) => {
+      const c = dayColors[i % dayColors.length];
+      const bg = darkMode() ? "#13233a" : "#ffffff";
+      return `--day:${c};--day-text:${readable(c, bg, darkMode() ? "#ffffff" : "#000000")};--day-soft:${mix(c, bg, darkMode() ? 0.78 : 0.9)}`;
+    };
     // 预算（仅供参考）
     const bCur = plan.budget_currency || "SGD";
     const bSuffix = plan.budget_per_person === false ? t("groupShort") : t("perPersonShort");
@@ -1121,8 +1140,8 @@
         <button type="button" role="tab" data-view="detail" aria-selected="${view === "detail"}">📋 ${t("viewDetail")}</button>
         <button type="button" role="tab" data-view="timetable" aria-selected="${view === "timetable"}">🕒 ${t("viewTimetable")}</button></div>` : ""}
       ${view === "timetable"
-        ? `<div class="card timetable">${days.map((d) => `<section class="tt-day">${dayHead(d.key, d.items)}${d.items.map(ttRow).join("")}</section>`).join("")}</div>`
-        : days.map((d) => `<section class="day">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
+        ? `<div class="card timetable">${days.map((d, i) => `<section class="tt-day" style="${dayStyle(i)}">${dayHead(d.key, d.items)}${d.items.map(ttRow).join("")}</section>`).join("")}</div>`
+        : days.map((d, i) => `<section class="day" style="${dayStyle(i)}">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
     const reload = (o = {}) => viewPlan(id, { soft: true, ...o });
     // 重新加载后回到原来的位置：有指定行程段就滚到那一段，没有就回到原来的高度
