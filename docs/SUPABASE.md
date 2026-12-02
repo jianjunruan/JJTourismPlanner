@@ -117,5 +117,12 @@ Supabase 免费项目大约一周没有活动就会暂停。[`.github/workflows/
 - 每个行程段下面可以留言，自己的留言可以编辑、删除；管理和本计划的领队可以删除任何留言。
 - 在留言框里按 **Ctrl/⌘ + Enter** 直接发送。
 
+### 网站语言（中文 / English）
+- 右上角的 **EN / 中文** 按钮切换界面语言，每个浏览器会记住自己的选择，默认中文。
+- 分享链接时可以指定语言：在网址后面加 `?lang=en` 或 `?lang=zh`，例如 `https://jianjunruan.github.io/JJTourismPlanner/site/?lang=en`。
+- 界面文字都在 [`site/js/i18n.js`](../site/js/i18n.js) 里，中文和英文各一份，改翻译或加新文字都在这里。
+- 默认的几个分组（管理、领队、导游、用户、家属、访客、待审核）在英文界面下会显示英文名（Managers、Leaders、Guides、Members、Family、Guests、Pending）。
+  自己新建的分组、计划名称、行程内容和留言是用户输入的内容，按原样显示，不会自动翻译。
+
 ### 直接在 Supabase 里查看 / 导出
 **Table Editor** 里可以看到所有表（`plans`、`segments`、`comments` 等），可以导出 CSV 备份。

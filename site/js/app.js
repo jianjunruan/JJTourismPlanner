@@ -12,6 +12,10 @@
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const I18N = window.JJI18n;
+  const t = I18N.t;
+  const gName = I18N.groupName;
+  const gDesc = I18N.groupDesc;
   const isUuid = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s || "");
 
   // ───────── 小工具 ─────────
@@ -25,19 +29,22 @@
   }
 
   const ERRORS = [
-    [/Invalid login credentials/i, "邮箱或密码不对"],
-    [/Email not confirmed/i, "邮箱还没有确认，请先点击确认邮件里的链接"],
-    [/User already registered/i, "这个邮箱已经注册过了，请直接登录"],
-    [/Password should be at least/i, "密码太短（至少 6 位）"],
-    [/rate limit|too many/i, "操作太频繁，请稍后再试"],
-    [/new password should be different/i, "新密码不能和旧密码一样"],
-    [/row-level security|permission denied|42501/i, "没有权限做这个操作"],
-    [/Failed to fetch|NetworkError/i, "连不上服务器，请检查网络"],
-    [/JWT expired/i, "登录已过期，请重新登录"],
+    [/Invalid login credentials/i, "errLogin"],
+    [/Email not confirmed/i, "errNotConfirmed"],
+    [/User already registered/i, "errRegistered"],
+    [/Password should be at least/i, "errPwShort"],
+    [/rate limit|too many/i, "errRate"],
+    [/new password should be different/i, "errPwSame"],
+    [/至少要保留一个管理员/, "errLastAdmin"],
+    [/row-level security|permission denied|42501|没有权限|只有管理员/i, "errDenied"],
+    [/Failed to fetch|NetworkError/i, "errNetwork"],
+    [/JWT expired/i, "errExpired"],
+    [/不能把行程段移到别的计划/, "errMoveSeg"],
+    [/只能修改留言内容/, "errCommentEdit"],
   ];
   function errText(e) {
-    const m = (e && (e.message || e.error_description || e.msg)) || String(e || "未知错误");
-    for (const [re, zh] of ERRORS) if (re.test(m)) return zh;
+    const m = (e && (e.message || e.error_description || e.msg)) || String(e || t("errUnknown"));
+    for (const [re, key] of ERRORS) if (re.test(m)) return t(key);
     return m;
   }
   function fail(e) {
@@ -51,7 +58,6 @@
     return data;
   }
 
-  const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
   function parseDate(d) {
     if (!d) return null;
     const [y, m, day] = d.split("-").map(Number);
@@ -60,11 +66,13 @@
   function fmtDate(d, withWeek = true) {
     const dt = parseDate(d);
     if (!dt) return "";
-    return `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日` + (withWeek ? ` ${WEEK[dt.getDay()]}` : "");
+    const opts = { year: "numeric", month: I18N.lang === "en" ? "short" : "long", day: "numeric" };
+    if (withWeek) opts.weekday = "short";
+    return new Intl.DateTimeFormat(I18N.locale(), opts).format(dt);
   }
   function fmtRange(a, b) {
     if (a && b) return a === b ? fmtDate(a) : `${fmtDate(a, false)} – ${fmtDate(b, false)}`;
-    return a ? `${fmtDate(a, false)} 起` : b ? `至 ${fmtDate(b, false)}` : "日期未定";
+    return a ? t("dateFrom", { d: fmtDate(a, false) }) : b ? t("dateUntil", { d: fmtDate(b, false) }) : t("datesTbd");
   }
   const fmtTime = (t) => (t ? t.slice(0, 5) : "");
   function fmtDateTime(ts) {
@@ -87,23 +95,35 @@
   function busy(btn, on) {
     if (!btn) return;
     btn.disabled = on;
-    if (on) { btn.dataset.label = btn.textContent; btn.textContent = "请稍候…"; }
+    if (on) { btn.dataset.label = btn.textContent; btn.textContent = t("wait"); }
     else if (btn.dataset.label) btn.textContent = btn.dataset.label;
   }
 
   // ───────── 启动 ─────────
-  $("#site-name").textContent = CFG.siteName || "JJ 旅游计划";
-  document.title = CFG.siteName || document.title;
-  if (CFG.version) $("#version").textContent = `${CFG.siteName || "JJ 旅游计划"} v${CFG.version}`;
+  // 页面上固定的文字（网站名、版本号、语言按钮），切换语言时重画
+  function paintChrome() {
+    $("#site-name").textContent = t("siteName");
+    document.title = t("siteName");
+    if (CFG.version) $("#version").textContent = `${t("siteName")} v${CFG.version}`;
+    const lb = $("#lang-btn");
+    lb.textContent = t("langSwitch");
+    lb.title = t("langSwitchTitle");
+  }
+  paintChrome();
+  let started = false;
+  $("#lang-btn").onclick = () => {
+    I18N.set(I18N.lang === "zh" ? "en" : "zh");
+    paintChrome();
+    if (started) { renderNav(navActive); route(); }
+    else location.reload();
+  };
 
   if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) {
-    main.innerHTML = `<div class="card narrow"><h1>还没有连接数据库</h1>
-      <p>请按照 <code>docs/SUPABASE.md</code> 建好 Supabase 项目，然后把 Project URL 和 publishable key 填进
-      <code>site/js/config.js</code>。</p></div>`;
+    main.innerHTML = `<div class="card narrow"><h1>${t("noDbTitle")}</h1><p>${t("noDbBody")}</p></div>`;
     return;
   }
   if (!window.supabase || !window.supabase.createClient) {
-    main.innerHTML = `<div class="card narrow notice error">Supabase 组件加载失败，请检查网络后刷新页面。</div>`;
+    main.innerHTML = `<div class="card narrow notice error">${t("noSdk")}</div>`;
     return;
   }
 
@@ -135,13 +155,12 @@
     }
   });
 
-  let started = false;
   (async () => {
     const { data } = await sb.auth.getSession();
     session = data.session;
     if (cameFromEmail) history.replaceState(null, "", location.pathname + location.search + (recoveryMode ? "#/reset" : "#/"));
-    if (linkError) toast(`链接无效或已过期：${linkError}`, true);
-    else if (cameFromEmail && session && !recoveryMode) toast("邮箱已确认，欢迎！");
+    if (linkError) toast(t("linkInvalid", { msg: linkError }), true);
+    else if (cameFromEmail && session && !recoveryMode) toast(t("emailConfirmed"));
     started = true;
     window.addEventListener("hashchange", route);
     route();
@@ -158,18 +177,20 @@
     return me;
   }
 
+  let navActive = null;
   function renderNav(active) {
+    navActive = active;
     if (!session || !me) {
-      nav.innerHTML = `<a href="#/login" class="${active === "login" ? "active" : ""}">登录</a>
-        <a href="#/register" class="${active === "register" ? "active" : ""}">注册</a>`;
+      nav.innerHTML = `<a href="#/login" class="${active === "login" ? "active" : ""}">${t("login")}</a>
+        <a href="#/register" class="${active === "register" ? "active" : ""}">${t("register")}</a>`;
       return;
     }
     const p = me.perms;
     nav.innerHTML = `
-      <a href="#/" class="${active === "plans" ? "active" : ""}">旅游计划</a>
-      ${p.is_admin ? `<a href="#/admin/users" class="${active === "admin" ? "active" : ""}">管理后台</a>` : ""}
+      <a href="#/" class="${active === "plans" ? "active" : ""}">${t("navPlans")}</a>
+      ${p.is_admin ? `<a href="#/admin/users" class="${active === "admin" ? "active" : ""}">${t("navAdmin")}</a>` : ""}
       <a href="#/me" class="${active === "me" ? "active" : ""}">👤 ${esc(me.display_name || session.user.email)}</a>
-      <button type="button" id="nav-out">退出</button>`;
+      <button type="button" id="nav-out">${t("signOut")}</button>`;
     $("#nav-out").onclick = async () => {
       await sb.auth.signOut();
       go("#/login");
@@ -216,8 +237,8 @@
         await sb.auth.signOut();
         return;
       }
-      main.innerHTML = `<div class="notice error">出错了：${esc(errText(e))}</div>
-        <button class="btn" onclick="location.reload()">刷新</button>`;
+      main.innerHTML = `<div class="notice error">${esc(t("errorPrefix", { msg: errText(e) }))}</div>
+        <button class="btn" onclick="location.reload()">${t("reload")}</button>`;
     }
   }
 
@@ -225,17 +246,17 @@
   function viewLogin() {
     main.innerHTML = `
       <div class="card narrow">
-        <h1>登录</h1>
-        <p class="muted small">登录后才能看到分享给你的旅游计划。</p>
+        <h1>${t("login")}</h1>
+        <p class="muted small">${t("loginHint")}</p>
         <form id="f">
-          <label for="email">邮箱</label>
+          <label for="email">${t("email")}</label>
           <input id="email" type="email" autocomplete="email" required>
-          <label for="pw">密码</label>
+          <label for="pw">${t("password")}</label>
           <input id="pw" type="password" autocomplete="current-password" required>
-          <button class="btn primary block" type="submit">登录</button>
+          <button class="btn primary block" type="submit">${t("login")}</button>
         </form>
         <p class="small row" style="justify-content:space-between;margin-top:14px">
-          <a href="#/register">还没有账号？注册</a><a href="#/forgot">忘记密码</a>
+          <a href="#/register">${t("noAccount")}</a><a href="#/forgot">${t("forgot")}</a>
         </p>
       </div>`;
     $("#f").onsubmit = async (ev) => {
@@ -252,25 +273,25 @@
   function viewRegister() {
     main.innerHTML = `
       <div class="card narrow">
-        <h1>注册账号</h1>
-        <p class="muted small">注册后需要管理员把你加入分组，才能看到旅游计划。</p>
+        <h1>${t("registerTitle")}</h1>
+        <p class="muted small">${t("registerHint")}</p>
         <form id="f">
-          <label for="name">名字（别人看到的称呼）</label>
+          <label for="name">${t("displayNameLabel")}</label>
           <input id="name" type="text" maxlength="60" required autocomplete="nickname">
-          <label for="email">邮箱</label>
+          <label for="email">${t("email")}</label>
           <input id="email" type="email" required autocomplete="email">
-          <label for="pw">密码（至少 6 位）</label>
+          <label for="pw">${t("passwordMin")}</label>
           <input id="pw" type="password" minlength="6" required autocomplete="new-password">
-          <label for="pw2">再输一次密码</label>
+          <label for="pw2">${t("passwordAgain")}</label>
           <input id="pw2" type="password" minlength="6" required autocomplete="new-password">
-          <button class="btn primary block" type="submit">注册</button>
+          <button class="btn primary block" type="submit">${t("register")}</button>
         </form>
         <div id="msg"></div>
-        <p class="small" style="margin-top:14px"><a href="#/login">已有账号？登录</a></p>
+        <p class="small" style="margin-top:14px"><a href="#/login">${t("haveAccount")}</a></p>
       </div>`;
     $("#f").onsubmit = async (ev) => {
       ev.preventDefault();
-      if ($("#pw").value !== $("#pw2").value) return toast("两次输入的密码不一样", true);
+      if ($("#pw").value !== $("#pw2").value) return toast(t("pwMismatch"), true);
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       const { data, error } = await sb.auth.signUp({
@@ -282,22 +303,21 @@
       if (error) return fail(error);
       if (data.session) return go("#/"); // 项目关掉了邮箱确认时，注册后直接登录
       $("#f").classList.add("hidden");
-      $("#msg").innerHTML = `<div class="notice ok">已发送确认邮件到 <b>${esc($("#email").value)}</b>。
-        请打开邮件里的链接完成注册（找不到的话看看垃圾邮件）。</div>`;
+      $("#msg").innerHTML = `<div class="notice ok">${t("confirmSent", { email: `<b>${esc($("#email").value)}</b>` })}</div>`;
     };
   }
 
   function viewForgot() {
     main.innerHTML = `
       <div class="card narrow">
-        <h1>忘记密码</h1>
+        <h1>${t("forgot")}</h1>
         <form id="f">
-          <label for="email">注册时用的邮箱</label>
+          <label for="email">${t("forgotEmail")}</label>
           <input id="email" type="email" required autocomplete="email">
-          <button class="btn primary block" type="submit">发送重设密码邮件</button>
+          <button class="btn primary block" type="submit">${t("forgotSend")}</button>
         </form>
         <div id="msg"></div>
-        <p class="small" style="margin-top:14px"><a href="#/login">返回登录</a></p>
+        <p class="small" style="margin-top:14px"><a href="#/login">${t("backToLogin")}</a></p>
       </div>`;
     $("#f").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -307,32 +327,32 @@
       busy(btn, false);
       if (error) return fail(error);
       $("#f").classList.add("hidden");
-      $("#msg").innerHTML = `<div class="notice ok">如果这个邮箱注册过，你会收到一封重设密码的邮件。</div>`;
+      $("#msg").innerHTML = `<div class="notice ok">${t("forgotSent")}</div>`;
     };
   }
 
   function viewReset() {
     main.innerHTML = `
       <div class="card narrow">
-        <h1>设置新密码</h1>
+        <h1>${t("resetTitle")}</h1>
         <form id="f">
-          <label for="pw">新密码（至少 6 位）</label>
+          <label for="pw">${t("newPasswordMin")}</label>
           <input id="pw" type="password" minlength="6" required autocomplete="new-password">
-          <label for="pw2">再输一次</label>
+          <label for="pw2">${t("againShort")}</label>
           <input id="pw2" type="password" minlength="6" required autocomplete="new-password">
-          <button class="btn primary block" type="submit">保存新密码</button>
+          <button class="btn primary block" type="submit">${t("resetSave")}</button>
         </form>
       </div>`;
     $("#f").onsubmit = async (ev) => {
       ev.preventDefault();
-      if ($("#pw").value !== $("#pw2").value) return toast("两次输入的密码不一样", true);
+      if ($("#pw").value !== $("#pw2").value) return toast(t("pwMismatch"), true);
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       const { error } = await sb.auth.updateUser({ password: $("#pw").value });
       busy(btn, false);
       if (error) return fail(error);
       recoveryMode = false;
-      toast("密码已更新");
+      toast(t("pwUpdated"));
       go("#/");
     };
   }
@@ -340,7 +360,7 @@
   // ───────── 计划列表 ─────────
   async function viewPlans() {
     const p = me.perms;
-    main.innerHTML = `<p class="muted">加载中…</p>`;
+    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
     const plans = await q(sb.from("plans").select("id, title, destination, start_date, end_date, description")
       .order("start_date", { ascending: true, nullsFirst: false }).order("created_at"));
     const today = new Date().toISOString().slice(0, 10);
@@ -356,46 +376,46 @@
     main.innerHTML = `
       <div class="spread">
         <div>
-          <h1>旅游计划</h1>
-          <div>${p.is_admin ? `<span class="badge red">管理员</span>` : ""}${p.groups.map((g) => `<span class="badge">${esc(g)}</span>`).join("")}</div>
+          <h1>${t("navPlans")}</h1>
+          <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => `<span class="badge">${esc(gName(g))}</span>`).join("")}</div>
         </div>
-        ${p.can_manage_plans ? `<a class="btn primary" href="#/new">＋ 新建旅游计划</a>` : ""}
+        ${p.can_manage_plans ? `<a class="btn primary" href="#/new">${t("newPlan")}</a>` : ""}
       </div>
-      ${noAccess ? `<div class="notice" style="margin-top:14px">你的账号已注册成功，正在等待管理员分配分组。分配之后这里就会出现分享给你的旅游计划。</div>` : ""}
-      ${plans.length === 0 && !noAccess ? `<p class="muted" style="margin-top:14px">暂时没有可以查看的旅游计划。</p>` : ""}
-      ${upcoming.length ? `<h2>进行中 / 即将出发</h2><div class="plan-list">${upcoming.map(card).join("")}</div>` : ""}
-      ${past.length ? `<h2>已结束</h2><div class="plan-list">${past.map(card).join("")}</div>` : ""}`;
+      ${noAccess ? `<div class="notice" style="margin-top:14px">${t("pendingNotice")}</div>` : ""}
+      ${plans.length === 0 && !noAccess ? `<p class="muted" style="margin-top:14px">${t("noPlans")}</p>` : ""}
+      ${upcoming.length ? `<h2>${t("upcoming")}</h2><div class="plan-list">${upcoming.map(card).join("")}</div>` : ""}
+      ${past.length ? `<h2>${t("past")}</h2><div class="plan-list">${past.map(card).join("")}</div>` : ""}`;
   }
 
   // ───────── 新建 / 修改计划 ─────────
   async function viewPlanForm(id) {
-    if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">只有管理员或「管理」分组可以创建、修改旅游计划。</div>`);
+    if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">${t("onlyManagersPlans")}</div>`);
     let plan = { title: "", destination: "", start_date: "", end_date: "", description: "" };
     if (id) {
       plan = await q(sb.from("plans").select("*").eq("id", id).maybeSingle());
-      if (!plan) return (main.innerHTML = `<div class="notice error">找不到这个计划。</div>`);
+      if (!plan) return (main.innerHTML = `<div class="notice error">${t("planNotFound")}</div>`);
     }
     main.innerHTML = `
-      <p><a href="${id ? `#/plan/${id}` : "#/"}">← 返回</a></p>
+      <p><a href="${id ? `#/plan/${id}` : "#/"}">${t("back")}</a></p>
       <div class="card">
-        <h1>${id ? "修改旅游计划" : "新建旅游计划"}</h1>
+        <h1>${id ? t("editPlan") : t("newPlanTitle")}</h1>
         <form id="f">
-          <label for="title">计划名称 *</label>
-          <input id="title" type="text" maxlength="120" required value="${esc(plan.title)}" placeholder="例如：2027 春节日本关西 7 日游">
-          <label for="dest">目的地</label>
-          <input id="dest" type="text" maxlength="120" value="${esc(plan.destination)}" placeholder="例如：大阪 · 京都 · 奈良">
+          <label for="title">${t("planTitle")}</label>
+          <input id="title" type="text" maxlength="120" required value="${esc(plan.title)}" placeholder="${esc(t("planTitlePh"))}">
+          <label for="dest">${t("destination")}</label>
+          <input id="dest" type="text" maxlength="120" value="${esc(plan.destination)}" placeholder="${esc(t("destinationPh"))}">
           <div class="grid2">
-            <div><label for="sd">出发日期</label><input id="sd" type="date" value="${esc(plan.start_date || "")}"></div>
-            <div><label for="ed">返回日期</label><input id="ed" type="date" value="${esc(plan.end_date || "")}"></div>
+            <div><label for="sd">${t("startDate")}</label><input id="sd" type="date" value="${esc(plan.start_date || "")}"></div>
+            <div><label for="ed">${t("endDate")}</label><input id="ed" type="date" value="${esc(plan.end_date || "")}"></div>
           </div>
-          <label for="desc">简介 / 注意事项</label>
+          <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
           <div class="row" style="margin-top:14px">
-            <button class="btn primary" type="submit">${id ? "保存" : "创建"}</button>
-            ${id ? `<button class="btn danger" type="button" id="del">删除这个计划</button>` : ""}
+            <button class="btn primary" type="submit">${id ? t("save") : t("create")}</button>
+            ${id ? `<button class="btn danger" type="button" id="del">${t("deletePlan")}</button>` : ""}
           </div>
         </form>
-        ${id ? "" : `<p class="muted small">创建之后，在计划页面点「可见范围 / 领队」选择哪些分组或用户能看到它。</p>`}
+        ${id ? "" : `<p class="muted small">${t("afterCreateHint")}</p>`}
       </div>`;
     $("#f").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -406,26 +426,26 @@
         end_date: $("#ed").value || null,
         description: $("#desc").value,
       };
-      if (row.start_date && row.end_date && row.end_date < row.start_date) return toast("返回日期不能早于出发日期", true);
+      if (row.start_date && row.end_date && row.end_date < row.start_date) return toast(t("endBeforeStart"), true);
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
         if (id) {
           await q(sb.from("plans").update(row).eq("id", id));
-          toast("已保存");
+          toast(t("saved"));
           go(`#/plan/${id}`);
         } else {
           const created = await q(sb.from("plans").insert(row).select("id").single());
-          toast("已创建，请设置可见范围");
+          toast(t("createdSetAccess"));
           go(`#/plan/${created.id}/access`);
         }
       } catch (e) { fail(e); } finally { busy(btn, false); }
     };
     if (id) $("#del").onclick = async () => {
-      if (!confirm(`确定删除「${plan.title}」？所有行程段和留言都会一起删除，无法恢复。`)) return;
+      if (!confirm(t("confirmDeletePlan", { title: plan.title }))) return;
       try {
         await q(sb.from("plans").delete().eq("id", id));
-        toast("已删除");
+        toast(t("deleted"));
         go("#/");
       } catch (e) { fail(e); }
     };
@@ -433,12 +453,12 @@
 
   // ───────── 计划详情：行程段 + 留言 ─────────
   async function viewPlan(id) {
-    main.innerHTML = `<p class="muted">加载中…</p>`;
+    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
     const [plan, perm] = await Promise.all([
       q(sb.from("plans").select("*").eq("id", id).maybeSingle()),
       q(sb.rpc("plan_permissions", { p: id })),
     ]);
-    if (!plan) return (main.innerHTML = `<p><a href="#/">← 全部计划</a></p><div class="notice error">找不到这个计划，或者你没有权限查看。</div>`);
+    if (!plan) return (main.innerHTML = `<p><a href="#/">${t("allPlans")}</a></p><div class="notice error">${t("planNotFoundOrDenied")}</div>`);
     const [segments, leaders] = await Promise.all([
       q(sb.from("segments").select("*").eq("plan_id", id)
         .order("day_date", { ascending: true, nullsFirst: false }).order("start_time", { ascending: true, nullsFirst: true })
@@ -464,10 +484,10 @@
 
     const commentHtml = (c) => `
       <div class="comment" data-cid="${c.id}">
-        <div class="comment-head"><b>${esc(c.author?.display_name || "（已删除的用户）")}</b>
-          <span>${fmtDateTime(c.created_at)}${c.updated_at && c.updated_at !== c.created_at && new Date(c.updated_at) - new Date(c.created_at) > 1000 ? "（已编辑）" : ""}</span>
-          ${c.user_id === me.id ? `<button class="linkbtn small" data-act="cedit">编辑</button>` : ""}
-          ${c.user_id === me.id || perm.can_edit ? `<button class="linkbtn danger small" data-act="cdel">删除</button>` : ""}
+        <div class="comment-head"><b>${esc(c.author?.display_name || t("deletedUser"))}</b>
+          <span>${fmtDateTime(c.created_at)}${c.updated_at && c.updated_at !== c.created_at && new Date(c.updated_at) - new Date(c.created_at) > 1000 ? t("edited") : ""}</span>
+          ${c.user_id === me.id ? `<button class="linkbtn small" data-act="cedit">${t("edit")}</button>` : ""}
+          ${c.user_id === me.id || perm.can_edit ? `<button class="linkbtn danger small" data-act="cdel">${t("delete")}</button>` : ""}
         </div>
         <div class="pre cbody">${esc(c.body)}</div>
       </div>`;
@@ -482,45 +502,45 @@
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
             ${s.location ? `<div class="small">${mapLink(s.location)}</div>` : ""}
           </div>
-          ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">修改</button>
-            <button class="btn sm danger" data-act="sdel">删除</button></div>` : ""}
+          ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">${t("edit")}</button>
+            <button class="btn sm danger" data-act="sdel">${t("delete")}</button></div>` : ""}
         </div>
         ${s.details ? `<div class="pre" style="margin-top:8px">${esc(s.details)}</div>` : ""}
         <div class="comments">
-          <div class="muted small">💬 留言 / 意见（${cs.length}）</div>
+          <div class="muted small">💬 ${t("commentsCount", { n: cs.length })}</div>
           ${cs.map(commentHtml).join("")}
           ${perm.can_comment ? `<form class="comment-form" data-act="cadd">
-              <textarea maxlength="2000" placeholder="对这段行程有什么意见或问题？" required></textarea>
-              <button class="btn sm primary" type="submit">发送</button></form>`
-            : `<div class="muted small" style="margin-top:6px">你所在的分组不能留言。</div>`}
+              <textarea maxlength="2000" placeholder="${esc(t("commentPh"))}" required></textarea>
+              <button class="btn sm primary" type="submit">${t("send")}</button></form>`
+            : `<div class="muted small" style="margin-top:6px">${t("cannotComment")}</div>`}
         </div>
       </div>`;
     };
 
     const dayHead = (key) => {
-      if (!key) return `<div class="day-head"><h2>日期未定</h2></div>`;
+      if (!key) return `<div class="day-head"><h2>${t("datesTbd")}</h2></div>`;
       const n = dayIndex(plan.start_date, key);
-      return `<div class="day-head"><h2>${n && n > 0 ? `第 ${n} 天` : esc(fmtDate(key, false))}</h2>
+      return `<div class="day-head"><h2>${n && n > 0 ? t("dayN", { n }) : esc(fmtDate(key, false))}</h2>
         <span class="muted">${esc(fmtDate(key))}</span></div>`;
     };
 
     main.innerHTML = `
-      <p><a href="#/">← 全部计划</a></p>
+      <p><a href="#/">${t("allPlans")}</a></p>
       <div class="card">
         <div class="spread">
           <div>
             <h1>${esc(plan.title)}</h1>
             <div class="muted">${esc(fmtRange(plan.start_date, plan.end_date))}${plan.destination ? " · " + esc(plan.destination) : ""}</div>
-            ${leaders.length ? `<div class="small" style="margin-top:6px">领队：${leaders.map((l) => `<span class="badge">${esc(l.profile?.display_name || "?")}</span>`).join("")}</div>` : ""}
+            ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<span class="badge">${esc(l.profile?.display_name || "?")}</span>`).join("")}</div>` : ""}
           </div>
           ${perm.can_manage ? `<div class="row">
-            <a class="btn sm" href="#/plan/${id}/edit">✏️ 修改计划</a>
-            <a class="btn sm" href="#/plan/${id}/access">👥 可见范围 / 领队</a></div>` : ""}
+            <a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
+            <a class="btn sm" href="#/plan/${id}/access">👥 ${t("accessTitle")}</a></div>` : ""}
         </div>
         ${plan.description ? `<div class="pre" style="margin-top:10px">${esc(plan.description)}</div>` : ""}
       </div>
-      ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ 添加行程段</button></div><div id="seg-form-top"></div>` : ""}
-      ${segments.length === 0 ? `<p class="muted">还没有行程段。${perm.can_edit ? "点上面的「添加行程段」开始安排。" : ""}</p>` : ""}
+      ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
+      ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
       ${days.map((d) => `<section class="day">${dayHead(d.key)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
     const reload = () => viewPlan(id);
@@ -532,22 +552,22 @@
       const box = document.createElement("div");
       box.className = "card";
       box.innerHTML = `
-        <h3>${s ? "修改行程段" : "添加行程段"}</h3>
+        <h3>${s ? t("editSegment") : t("addSegment")}</h3>
         <form>
           <div class="grid3">
-            <div><label>日期</label><input name="day_date" type="date" value="${esc(v.day_date || "")}"></div>
-            <div><label>开始时间</label><input name="start_time" type="time" value="${esc(fmtTime(v.start_time))}"></div>
-            <div><label>结束时间</label><input name="end_time" type="time" value="${esc(fmtTime(v.end_time))}"></div>
+            <div><label>${t("segDate")}</label><input name="day_date" type="date" value="${esc(v.day_date || "")}"></div>
+            <div><label>${t("startTime")}</label><input name="start_time" type="time" value="${esc(fmtTime(v.start_time))}"></div>
+            <div><label>${t("endTime")}</label><input name="end_time" type="time" value="${esc(fmtTime(v.end_time))}"></div>
           </div>
-          <label>标题 *</label>
-          <input name="title" type="text" maxlength="120" required value="${esc(v.title)}" placeholder="例如：参观清水寺">
-          <label>地点</label>
-          <input name="location" type="text" maxlength="200" value="${esc(v.location)}" placeholder="地址或地名，会自动生成地图链接">
-          <label>详细安排 / 备注</label>
+          <label>${t("segTitle")}</label>
+          <input name="title" type="text" maxlength="120" required value="${esc(v.title)}" placeholder="${esc(t("segTitlePh"))}">
+          <label>${t("location")}</label>
+          <input name="location" type="text" maxlength="200" value="${esc(v.location)}" placeholder="${esc(t("locationPh"))}">
+          <label>${t("details")}</label>
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           <div class="row" style="margin-top:12px">
-            <button class="btn primary" type="submit">保存</button>
-            <button class="btn" type="button" data-cancel>取消</button>
+            <button class="btn primary" type="submit">${t("save")}</button>
+            <button class="btn" type="button" data-cancel>${t("cancel")}</button>
           </div>
         </form>`;
       mount.replaceChildren(box);
@@ -570,7 +590,7 @@
         try {
           if (s) await q(sb.from("segments").update(row).eq("id", s.id));
           else await q(sb.from("segments").insert({ ...row, plan_id: id }));
-          toast("已保存");
+          toast(t("saved"));
           reload();
         } catch (e) { fail(e); busy(btn, false); }
       };
@@ -590,13 +610,13 @@
           segEl.replaceWith(holder);
           segForm(seg, holder);
         } else if (act === "sdel" && seg) {
-          if (!confirm(`删除行程段「${seg.title}」？它下面的留言也会一起删除。`)) return;
+          if (!confirm(t("confirmDeleteSeg", { title: seg.title }))) return;
           await q(sb.from("segments").delete().eq("id", seg.id));
-          toast("已删除");
+          toast(t("deleted"));
           reload();
         } else if (act === "cdel") {
           const cid = btn.closest("[data-cid]").dataset.cid;
-          if (!confirm("删除这条留言？")) return;
+          if (!confirm(t("confirmDeleteComment"))) return;
           await q(sb.from("comments").delete().eq("id", cid));
           reload();
         } else if (act === "cedit") {
@@ -604,7 +624,7 @@
           const c = comments.find((x) => x.id === cEl.dataset.cid);
           const body = $(".cbody", cEl);
           body.innerHTML = `<form class="comment-form"><textarea maxlength="2000" required>${esc(c.body)}</textarea>
-            <button class="btn sm primary" type="submit">保存</button><button class="btn sm" type="button">取消</button></form>`;
+            <button class="btn sm primary" type="submit">${t("save")}</button><button class="btn sm" type="button">${t("cancel")}</button></form>`;
           $("button[type=button]", body).onclick = reload;
           $("form", body).onsubmit = async (e2) => {
             e2.preventDefault();
@@ -638,8 +658,8 @@
 
   // ───────── 计划可见范围 + 领队 ─────────
   async function viewAccess(id) {
-    if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">只有管理员或「管理」分组可以设置可见范围。</div>`);
-    main.innerHTML = `<p class="muted">加载中…</p>`;
+    if (!me.perms.can_manage_plans) return (main.innerHTML = `<div class="notice error">${t("onlyManagersAccess")}</div>`);
+    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
     const [plan, groups, users, access, leaders] = await Promise.all([
       q(sb.from("plans").select("id, title").eq("id", id).maybeSingle()),
       q(sb.from("groups").select("*").order("sort_order").order("name")),
@@ -647,7 +667,7 @@
       q(sb.from("plan_access").select("*").eq("plan_id", id)),
       q(sb.from("plan_leaders").select("user_id").eq("plan_id", id)),
     ]);
-    if (!plan) return (main.innerHTML = `<div class="notice error">找不到这个计划。</div>`);
+    if (!plan) return (main.innerHTML = `<div class="notice error">${t("planNotFound")}</div>`);
     const gState = {}, uState = {};
     for (const a of access) {
       if (a.group_id) gState[a.group_id] = a.effect;
@@ -660,60 +680,57 @@
 
     // 和数据库 can_view_plan() 一样的判断，用来预览结果
     function result(u) {
-      if (isManager(u)) return ["能看（管理）", "ok"];
-      if (leaderSet.has(u.id)) return ["能看（领队）", "ok"];
-      if (uState[u.id]) return uState[u.id] === "allow" ? ["能看（单独允许）", "ok"] : ["看不到（单独禁止）", "no"];
-      if (u.group_ids.some((g) => gState[g] === "deny")) return ["看不到（分组禁止）", "no"];
-      if (u.group_ids.some((g) => gState[g] === "allow")) return ["能看（分组允许）", "ok"];
-      return ["看不到", "no"];
+      if (isManager(u)) return [t("resManager"), "ok"];
+      if (leaderSet.has(u.id)) return [t("resLeader"), "ok"];
+      if (uState[u.id]) return uState[u.id] === "allow" ? [t("resUserAllow"), "ok"] : [t("resUserDeny"), "no"];
+      if (u.group_ids.some((g) => gState[g] === "deny")) return [t("resGroupDeny"), "no"];
+      if (u.group_ids.some((g) => gState[g] === "allow")) return [t("resGroupAllow"), "ok"];
+      return [t("resNone"), "no"];
     }
-    const groupNames = (u) => u.group_ids.map((g) => gById[g]?.name).filter(Boolean).join("、") || "—";
+    const groupNames = (u) => u.group_ids.map((g) => gById[g] && gName(gById[g].name)).filter(Boolean).join(t("listSep")) || "—";
 
     main.innerHTML = `
-      <p><a href="#/plan/${id}">← 返回计划</a></p>
-      <h1>可见范围 / 领队</h1>
-      <p class="muted">「${esc(plan.title)}」</p>
-      <div class="notice small">
-        规则：<b>单个用户的设置优先于分组设置</b>；同一层里<b>禁止优先于允许</b>。
-        管理员、「管理」类分组、本计划的领队永远能看到。没有任何「允许」的人看不到。
-      </div>
+      <p><a href="#/plan/${id}">${t("backToPlan")}</a></p>
+      <h1>${t("accessTitle")}</h1>
+      <p class="muted">${esc(t("quoted", { s: plan.title }))}</p>
+      <div class="notice small">${t("accessRules")}</div>
       <div class="card">
-        <h2 style="margin-top:0">按分组</h2>
+        <h2 style="margin-top:0">${t("byGroup")}</h2>
         <div class="table-wrap"><table>
-          <thead><tr><th>分组</th><th>权限</th><th>人数</th><th>设置</th></tr></thead>
+          <thead><tr><th>${t("group")}</th><th>${t("permissions")}</th><th>${t("members")}</th><th>${t("setting")}</th></tr></thead>
           <tbody>${groups.map((g) => `
-            <tr><td><b>${esc(g.name)}</b><div class="muted small">${esc(g.description)}</div></td>
-              <td class="small">${g.can_manage_plans ? "管理全部" : g.can_edit_assigned ? "可当领队" : g.can_comment ? "查看+留言" : "只能查看"}</td>
+            <tr><td><b>${esc(gName(g.name))}</b><div class="muted small">${esc(gDesc(g.name, g.description))}</div></td>
+              <td class="small">${g.can_manage_plans ? t("permManageAll") : g.can_edit_assigned ? t("permLeader") : g.can_comment ? t("permViewComment") : t("permViewOnly")}</td>
               <td>${users.filter((u) => u.group_ids.includes(g.id)).length}</td>
-              <td><select data-g="${g.id}" ${g.can_manage_plans ? "disabled title='管理类分组永远能看到'" : ""}>
-                <option value="">不设置</option>
-                <option value="allow" ${gState[g.id] === "allow" ? "selected" : ""}>✅ 允许查看</option>
-                <option value="deny" ${gState[g.id] === "deny" ? "selected" : ""}>⛔ 禁止查看</option>
+              <td><select data-g="${g.id}" ${g.can_manage_plans ? `disabled title="${esc(t("managerAlwaysSees"))}"` : ""}>
+                <option value="">${t("notSet")}</option>
+                <option value="allow" ${gState[g.id] === "allow" ? "selected" : ""}>✅ ${t("allowView")}</option>
+                <option value="deny" ${gState[g.id] === "deny" ? "selected" : ""}>⛔ ${t("denyView")}</option>
               </select></td></tr>`).join("")}
           </tbody></table></div>
       </div>
       <div class="card">
-        <div class="spread"><h2 style="margin-top:0">按用户 & 领队</h2>
-          <input type="search" id="usearch" placeholder="搜索名字或邮箱" style="max-width:240px"></div>
-        <p class="muted small">「领队」可以修改本计划的行程，但需要这个人同时在有「可当领队」权限的分组里（例如「领队」）。</p>
+        <div class="spread"><h2 style="margin-top:0">${t("byUser")}</h2>
+          <input type="search" id="usearch" placeholder="${esc(t("searchUser"))}" style="max-width:240px"></div>
+        <p class="muted small">${t("leaderHint")}</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>用户</th><th>分组</th><th>单独设置</th><th>领队</th><th>结果</th></tr></thead>
+          <thead><tr><th>${t("user")}</th><th>${t("group")}</th><th>${t("individual")}</th><th>${t("leader")}</th><th>${t("result")}</th></tr></thead>
           <tbody id="utbody">${users.map((u) => `
             <tr data-u="${u.id}" data-search="${esc((u.display_name + " " + u.email).toLowerCase())}">
-              <td><b>${esc(u.display_name || "（未填名字）")}</b><div class="muted small">${esc(u.email)}</div></td>
-              <td class="small">${u.is_admin ? `<span class="badge red">管理员</span>` : ""}${esc(groupNames(u))}</td>
+              <td><b>${esc(u.display_name || t("noName"))}</b><div class="muted small">${esc(u.email)}</div></td>
+              <td class="small">${u.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${esc(groupNames(u))}</td>
               <td><select data-uset="${u.id}">
-                <option value="">跟随分组</option>
-                <option value="allow" ${uState[u.id] === "allow" ? "selected" : ""}>✅ 允许查看</option>
-                <option value="deny" ${uState[u.id] === "deny" ? "selected" : ""}>⛔ 禁止查看</option>
+                <option value="">${t("followGroup")}</option>
+                <option value="allow" ${uState[u.id] === "allow" ? "selected" : ""}>✅ ${t("allowView")}</option>
+                <option value="deny" ${uState[u.id] === "deny" ? "selected" : ""}>⛔ ${t("denyView")}</option>
               </select></td>
               <td><label class="inline"><input type="checkbox" data-lead="${u.id}" ${leaderSet.has(u.id) ? "checked" : ""}>
-                ${leaderCapable(u) || isManager(u) ? "" : `<span class="muted small" title="不在领队类分组，只能查看">⚠️</span>`}</label></td>
+                ${leaderCapable(u) || isManager(u) ? "" : `<span class="muted small" title="${esc(t("notLeaderGroup"))}">⚠️</span>`}</label></td>
               <td class="small" data-res="${u.id}"></td>
             </tr>`).join("")}
           </tbody></table></div>
       </div>
-      <div class="row"><button class="btn primary" id="save">保存设置</button><a class="btn" href="#/plan/${id}">取消</a></div>`;
+      <div class="row"><button class="btn primary" id="save">${t("saveSettings")}</button><a class="btn" href="#/plan/${id}">${t("cancel")}</a></div>`;
 
     const paint = () => {
       for (const u of users) {
@@ -743,7 +760,7 @@
       busy(ev.target, true);
       try {
         await q(sb.rpc("set_plan_access", { p: id, entries, leader_ids: [...leaderSet] }));
-        toast("已保存");
+        toast(t("saved"));
         go(`#/plan/${id}`);
       } catch (e) { fail(e); busy(ev.target, false); }
     };
@@ -751,14 +768,14 @@
 
   // ───────── 管理后台 ─────────
   async function viewAdmin(tab) {
-    if (!me.perms.is_admin) return (main.innerHTML = `<div class="notice error">只有管理员可以进入管理后台。</div>`);
+    if (!me.perms.is_admin) return (main.innerHTML = `<div class="notice error">${t("onlyAdmin")}</div>`);
     main.innerHTML = `
-      <h1>管理后台</h1>
+      <h1>${t("navAdmin")}</h1>
       <div class="tabs">
-        <a href="#/admin/users" class="${tab === "users" ? "active" : ""}">用户</a>
-        <a href="#/admin/groups" class="${tab === "groups" ? "active" : ""}">分组</a>
+        <a href="#/admin/users" class="${tab === "users" ? "active" : ""}">${t("tabUsers")}</a>
+        <a href="#/admin/groups" class="${tab === "groups" ? "active" : ""}">${t("tabGroups")}</a>
       </div>
-      <div id="tab"><p class="muted">加载中…</p></div>`;
+      <div id="tab"><p class="muted">${t("loading")}</p></div>`;
     main.onclick = null;
     main.onchange = null;
     if (tab === "groups") return adminGroups($("#tab"));
@@ -775,23 +792,23 @@
       .sort((a, b) => (b.name === "管理") - (a.name === "管理") || a.sort_order - b.sort_order)[0] || {}).id;
     const pending = users.filter((u) => !u.is_admin && u.group_ids.every((g) => groups.find((x) => x.id === g)?.is_default));
     box.innerHTML = `
-      ${pending.length ? `<div class="notice">有 ${pending.length} 个账号还在默认分组里（等待分配）：${pending.map((u) => esc(u.display_name || u.email)).join("、")}</div>` : ""}
-      <div class="spread"><p class="muted small" style="margin:0">勾选每个人所在的分组，然后点这一行的「保存」。一个人可以同时在多个分组里，权限叠加。</p>
-        <input type="search" id="usearch" placeholder="搜索名字或邮箱" style="max-width:240px"></div>
+      ${pending.length ? `<div class="notice">${esc(t("pendingUsers", { n: pending.length, names: pending.map((u) => u.display_name || u.email).join(t("listSep")) }))}</div>` : ""}
+      <div class="spread"><p class="muted small" style="margin:0">${t("usersHint")}</p>
+        <input type="search" id="usearch" placeholder="${esc(t("searchUser"))}" style="max-width:240px"></div>
       <div class="card table-wrap" style="margin-top:10px"><table>
-        <thead><tr><th>用户</th><th>分组</th><th></th></tr></thead>
+        <thead><tr><th>${t("user")}</th><th>${t("group")}</th><th></th></tr></thead>
         <tbody>${users.map((u) => `
           <tr data-u="${u.id}" data-search="${esc((u.display_name + " " + u.email).toLowerCase())}">
-            <td><b>${esc(u.display_name || "（未填名字）")}</b>${u.id === me.id ? ` <span class="badge gray">我</span>` : ""}
+            <td><b>${esc(u.display_name || t("noName"))}</b>${u.id === me.id ? ` <span class="badge gray">${t("me")}</span>` : ""}
               <div class="muted small">${esc(u.email)}</div>
-              <div class="muted small">注册 ${fmtDateTime(u.created_at)}${u.last_sign_in_at ? ` · 最近登录 ${fmtDateTime(u.last_sign_in_at)}` : " · 未登录过（可能还没确认邮箱）"}</div></td>
+              <div class="muted small">${t("registeredAt", { d: fmtDateTime(u.created_at) })}${u.last_sign_in_at ? ` · ${t("lastSignIn", { d: fmtDateTime(u.last_sign_in_at) })}` : ` · ${t("neverSignedIn")}`}</div></td>
             <td><div class="checks">${groups.map((g) => {
               const locked = u.is_admin && g.id === adminGroupId; // 管理员自动在「管理」分组，不能取消
-              return `<label class="inline"${locked ? ` title="管理员自动属于这个分组"` : ""}><input type="checkbox" value="${g.id}"
-                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(g.name)}${locked ? " 🔒" : ""}</label>`;
+              return `<label class="inline"${locked ? ` title="${esc(t("adminLockedGroup"))}"` : ""}><input type="checkbox" value="${g.id}"
+                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(gName(g.name))}${locked ? " 🔒" : ""}</label>`;
             }).join("")}
             </div></td>
-            <td><button class="btn sm primary" data-save disabled>保存</button></td>
+            <td><button class="btn sm primary" data-save disabled>${t("save")}</button></td>
           </tr>`).join("")}
         </tbody></table></div>`;
     $("#usearch").oninput = (ev) => {
@@ -817,7 +834,7 @@
         tr.classList.remove("changed");
         busy(btn, false);
         btn.disabled = true;
-        toast(`已保存 ${u.display_name || u.email}`);
+        toast(t("savedUser", { name: u.display_name || u.email }));
         if (u.id === me.id) { me = null; route(); }
       } catch (e) { fail(e); busy(btn, false); }
     };
@@ -832,25 +849,25 @@
       `<label class="inline" title="${esc(title)}"><input type="checkbox" name="${name}" ${on ? "checked" : ""}>${label}</label>`;
     const rowHtml = (g) => `
       <tr data-g="${g ? g.id : "new"}">
-        <td><input type="text" name="name" maxlength="40" value="${esc(g?.name || "")}" placeholder="分组名称" required></td>
-        <td><input type="text" name="description" maxlength="200" value="${esc(g?.description || "")}" placeholder="说明"></td>
+        <td><input type="text" name="name" maxlength="40" value="${esc(g?.name || "")}" placeholder="${esc(t("groupNamePh"))}" required>
+          ${g && gName(g.name) !== g.name ? `<div class="muted small">${esc(gName(g.name))}</div>` : ""}</td>
+        <td><input type="text" name="description" maxlength="200" value="${esc(g?.description || "")}" placeholder="${esc(t("descriptionPh"))}">
+          ${g && gDesc(g.name, g.description) !== g.description ? `<div class="muted small">${esc(gDesc(g.name, g.description))}</div>` : ""}</td>
         <td><div class="checks" style="flex-direction:column">
-          ${flag("can_manage_plans", g?.can_manage_plans, "管理计划", "创建计划、修改所有计划和行程、设置可见范围")}
-          ${flag("can_edit_assigned", g?.can_edit_assigned, "可当领队", "被指定为某个计划的领队时可以修改该计划的行程")}
-          ${flag("can_comment", g ? g.can_comment : true, "可以留言", "在看得到的行程段里留言")}
-          ${flag("is_default", g?.is_default, "新注册默认", "新注册的账号自动加入这个分组")}
+          ${flag("can_manage_plans", g?.can_manage_plans, t("flagManage"), t("flagManageTip"))}
+          ${flag("can_edit_assigned", g?.can_edit_assigned, t("flagLeader"), t("flagLeaderTip"))}
+          ${flag("can_comment", g ? g.can_comment : true, t("flagComment"), t("flagCommentTip"))}
+          ${flag("is_default", g?.is_default, t("flagDefault"), t("flagDefaultTip"))}
         </div></td>
         <td><input type="number" name="sort_order" value="${g?.sort_order ?? 50}" style="width:70px"></td>
         <td>${g ? counts[g.id] || 0 : ""}</td>
-        <td><div class="row"><button class="btn sm primary" data-save>${g ? "保存" : "添加"}</button>
-          ${g ? `<button class="btn sm danger" data-del>删除</button>` : ""}</div></td>
+        <td><div class="row"><button class="btn sm primary" data-save>${g ? t("save") : t("add")}</button>
+          ${g ? `<button class="btn sm danger" data-del>${t("delete")}</button>` : ""}</div></td>
       </tr>`;
     box.innerHTML = `
-      <p class="muted small">分组的权限可以组合。推荐：<b>管理</b>（管理计划）、<b>领队</b>（可当领队）、<b>导游</b>（可当领队）、
-        <b>用户</b>（可以留言）、<b>家属</b>（可以留言）、<b>访客</b>（只能看）、<b>待审核</b>（新注册默认，什么都看不到）。
-        能看到哪个计划，在每个计划的「可见范围」里设置。</p>
+      <p class="muted small">${t("groupsHint")}</p>
       <div class="card table-wrap"><table>
-        <thead><tr><th>名称</th><th>说明</th><th>权限</th><th>排序</th><th>人数</th><th></th></tr></thead>
+        <thead><tr><th>${t("name")}</th><th>${t("description")}</th><th>${t("permissions")}</th><th>${t("order")}</th><th>${t("members")}</th><th></th></tr></thead>
         <tbody>${groups.map(rowHtml).join("")}${rowHtml(null)}</tbody>
       </table></div>`;
     box.onchange = (ev) => ev.target.closest("tr")?.classList.add("changed");
@@ -862,9 +879,9 @@
       try {
         if (btn.hasAttribute("data-del")) {
           const g = groups.find((x) => x.id === gid);
-          if (!confirm(`删除分组「${g.name}」？组里的 ${counts[gid] || 0} 个人会离开这个分组，各计划里对这个分组的设置也会删除。`)) return;
+          if (!confirm(t("confirmDeleteGroup", { name: gName(g.name), n: counts[gid] || 0 }))) return;
           await q(sb.from("groups").delete().eq("id", gid));
-          toast("已删除");
+          toast(t("deleted"));
           return adminGroups(box);
         }
         const v = (n) => $(`[name=${n}]`, tr);
@@ -877,19 +894,19 @@
           is_default: v("is_default").checked,
           sort_order: Number(v("sort_order").value) || 0,
         };
-        if (!row.name) return toast("请填写分组名称", true);
-        if (row.can_manage_plans && !confirm(`「${row.name}」勾选了「管理计划」：组里的人能看到、修改所有计划。确定吗？`)) return;
+        if (!row.name) return toast(t("groupNameRequired"), true);
+        if (row.can_manage_plans && !confirm(t("confirmManageFlag", { name: row.name }))) return;
         busy(btn, true);
         if (gid === "new") await q(sb.from("groups").insert(row));
         else await q(sb.from("groups").update(row).eq("id", gid));
-        toast("已保存");
+        toast(t("saved"));
         me = null; // 自己的权限可能变了
         await loadMe();
         renderNav("admin");
         adminGroups(box);
       } catch (e) {
         busy(btn, false);
-        if (/duplicate key|unique/i.test(e.message || "")) toast("已经有同名的分组了", true);
+        if (/duplicate key|unique/i.test(e.message || "")) toast(t("groupExists"), true);
         else fail(e);
       }
     };
@@ -901,35 +918,35 @@
     main.onchange = null;
     const p = me.perms;
     main.innerHTML = `
-      <h1>我的账号</h1>
+      <h1>${t("myAccount")}</h1>
       <div class="card">
-        <div class="muted small">邮箱</div><div>${esc(session.user.email)}</div>
-        <div class="muted small" style="margin-top:8px">分组</div>
-        <div>${p.is_admin ? `<span class="badge red">管理员</span>` : ""}${p.groups.map((g) => `<span class="badge">${esc(g)}</span>`).join("") || "—"}</div>
-        <div class="muted small" style="margin-top:8px">我能做的</div>
+        <div class="muted small">${t("email")}</div><div>${esc(session.user.email)}</div>
+        <div class="muted small" style="margin-top:8px">${t("group")}</div>
+        <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => `<span class="badge">${esc(gName(g))}</span>`).join("") || "—"}</div>
+        <div class="muted small" style="margin-top:8px">${t("whatICanDo")}</div>
         <ul class="small" style="margin:.3rem 0 0">
-          <li>查看分享给我的旅游计划</li>
-          ${p.can_comment ? "<li>在行程段里留言、提意见</li>" : "<li>（不能留言）</li>"}
-          ${p.is_leader ? "<li>修改、添加我担任领队的计划里的行程</li>" : ""}
-          ${p.can_manage_plans ? "<li>创建旅游计划、修改所有计划、设置可见范围和领队</li>" : ""}
-          ${p.is_admin ? "<li>设置分组、改动用户分组</li>" : ""}
+          <li>${t("canView")}</li>
+          <li>${p.can_comment ? t("canComment") : t("cannotCommentShort")}</li>
+          ${p.is_leader ? `<li>${t("canLead")}</li>` : ""}
+          ${p.can_manage_plans ? `<li>${t("canManage")}</li>` : ""}
+          ${p.is_admin ? `<li>${t("canAdmin")}</li>` : ""}
         </ul>
       </div>
       <div class="card">
-        <h2 style="margin-top:0">显示名称</h2>
+        <h2 style="margin-top:0">${t("displayName")}</h2>
         <form id="fname" class="row">
           <input id="dname" type="text" maxlength="60" required value="${esc(me.display_name)}" style="flex:1;min-width:180px">
-          <button class="btn primary" type="submit">保存</button>
+          <button class="btn primary" type="submit">${t("save")}</button>
         </form>
       </div>
       <div class="card">
-        <h2 style="margin-top:0">修改密码</h2>
+        <h2 style="margin-top:0">${t("changePassword")}</h2>
         <form id="fpw">
           <div class="grid2">
-            <div><label for="pw">新密码</label><input id="pw" type="password" minlength="6" required autocomplete="new-password"></div>
-            <div><label for="pw2">再输一次</label><input id="pw2" type="password" minlength="6" required autocomplete="new-password"></div>
+            <div><label for="pw">${t("newPassword")}</label><input id="pw" type="password" minlength="6" required autocomplete="new-password"></div>
+            <div><label for="pw2">${t("againShort")}</label><input id="pw2" type="password" minlength="6" required autocomplete="new-password"></div>
           </div>
-          <button class="btn primary" type="submit" style="margin-top:12px">修改密码</button>
+          <button class="btn primary" type="submit" style="margin-top:12px">${t("changePassword")}</button>
         </form>
       </div>`;
     $("#fname").onsubmit = async (ev) => {
@@ -938,16 +955,16 @@
         await q(sb.from("profiles").update({ display_name: $("#dname").value.trim() }).eq("id", me.id));
         me.display_name = $("#dname").value.trim();
         renderNav("me");
-        toast("已保存");
+        toast(t("saved"));
       } catch (e) { fail(e); }
     };
     $("#fpw").onsubmit = async (ev) => {
       ev.preventDefault();
-      if ($("#pw").value !== $("#pw2").value) return toast("两次输入的密码不一样", true);
+      if ($("#pw").value !== $("#pw2").value) return toast(t("pwMismatch"), true);
       const { error } = await sb.auth.updateUser({ password: $("#pw").value });
       if (error) return fail(error);
       ev.target.reset();
-      toast("密码已修改");
+      toast(t("pwChanged"));
     };
   }
 })();
