@@ -100,6 +100,16 @@
   }
 
   // ───────── 启动 ─────────
+  // 管理后台有没保存的修改时，离开页面或切换语言前先问一下
+  let unsaved = 0;
+  const leaveOk = () => !unsaved || confirm(t("leaveUnsaved"));
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (a && unsaved && !confirm(t("leaveUnsaved"))) { e.preventDefault(); e.stopPropagation(); }
+    else if (a) unsaved = 0;
+  }, true);
+  window.addEventListener("beforeunload", (e) => { if (unsaved) { e.preventDefault(); e.returnValue = ""; } });
+
   // 页面上固定的文字（网站名、版本号、语言按钮），切换语言时重画
   function paintChrome() {
     $("#site-name").textContent = t("siteName");
@@ -112,6 +122,8 @@
   paintChrome();
   let started = false;
   $("#lang-btn").onclick = () => {
+    if (!leaveOk()) return;
+    unsaved = 0;
     I18N.set(I18N.lang === "zh" ? "en" : "zh");
     paintChrome();
     if (started) { renderNav(navActive); route(); }
@@ -205,6 +217,7 @@
     const [a, b, c] = parts;
     main.onclick = null;
     main.onchange = null;
+    unsaved = 0;
     try {
       if (recoveryMode && session) {
         renderNav("me");
@@ -782,6 +795,18 @@
     return adminUsers($("#tab"));
   }
 
+  // 页面底部的「保存全部」条
+  const saveBarHtml = () => `
+      <div class="savebar">
+        <span class="muted small" data-dirty-count>${t("noChanges")}</span>
+        <button class="btn primary" type="button" data-save-all disabled>${t("saveAll")}</button>
+      </div>`;
+  function paintSaveBar(box, n) {
+    unsaved = n;
+    $("[data-dirty-count]", box).textContent = n ? t("unsavedN", { n }) : t("noChanges");
+    $("[data-save-all]", box).disabled = !n;
+  }
+
   async function adminUsers(box) {
     const [groups, users] = await Promise.all([
       q(sb.from("groups").select("*").order("sort_order").order("name")),
@@ -796,7 +821,7 @@
       <div class="spread"><p class="muted small" style="margin:0">${t("usersHint")}</p>
         <input type="search" id="usearch" placeholder="${esc(t("searchUser"))}" style="max-width:240px"></div>
       <div class="card table-wrap" style="margin-top:10px"><table>
-        <thead><tr><th>${t("user")}</th><th>${t("group")}</th><th></th></tr></thead>
+        <thead><tr><th>${t("user")}</th><th>${t("group")}</th></tr></thead>
         <tbody>${users.map((u) => `
           <tr data-u="${u.id}" data-search="${esc((u.display_name + " " + u.email).toLowerCase())}">
             <td><b>${esc(u.display_name || t("noName"))}</b>${u.id === me.id ? ` <span class="badge gray">${t("me")}</span>` : ""}
@@ -808,49 +833,56 @@
                 ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(gName(g.name))}${locked ? " 🔒" : ""}</label>`;
             }).join("")}
             </div></td>
-            <td><button class="btn sm primary" data-save disabled>${t("save")}</button></td>
           </tr>`).join("")}
-        </tbody></table></div>`;
+        </tbody></table></div>
+      ${saveBarHtml()}`;
+    const rowIds = (tr) => $$("input[type=checkbox][value]", tr).filter((c) => c.checked).map((c) => c.value);
+    // 起点就是画出来的勾选（管理员锁定的「管理」也算在内）
+    const original = Object.fromEntries($$("tr[data-u]", box).map((tr) => [tr.dataset.u, rowIds(tr).sort().join(",")]));
+    const changed =() => $$("tr[data-u]", box).filter((tr) => rowIds(tr).sort().join(",") !== original[tr.dataset.u]);
     $("#usearch").oninput = (ev) => {
       const s = ev.target.value.trim().toLowerCase();
       $$("tbody tr", box).forEach((tr) => tr.classList.toggle("hidden", !!s && !tr.dataset.search.includes(s)));
     };
     box.onchange = (ev) => {
-      const tr = ev.target.closest("tr[data-u]");
-      if (!tr) return;
-      tr.classList.add("changed");
-      $("[data-save]", tr).disabled = false;
+      if (!ev.target.closest("tr[data-u]")) return;
+      const dirty = changed();
+      $$("tr[data-u]", box).forEach((tr) => tr.classList.toggle("changed", dirty.includes(tr)));
+      paintSaveBar(box, dirty.length);
     };
     box.onclick = async (ev) => {
-      const btn = ev.target.closest("[data-save]");
+      const btn = ev.target.closest("[data-save-all]");
       if (!btn) return;
-      const tr = btn.closest("tr");
-      const u = users.find((x) => x.id === tr.dataset.u);
-      const ids = $$("input[type=checkbox][value]", tr).filter((c) => c.checked).map((c) => c.value);
+      const rows = changed();
+      if (!rows.length) return;
+      const changes = rows.map((tr) => ({ user_id: tr.dataset.u, group_ids: rowIds(tr) }));
       busy(btn, true);
       try {
-        await q(sb.rpc("admin_set_user_groups", { target: u.id, new_group_ids: ids }));
-        u.group_ids = ids;
-        tr.classList.remove("changed");
-        busy(btn, false);
-        btn.disabled = true;
-        toast(t("savedUser", { name: u.display_name || u.email }));
-        if (u.id === me.id) { me = null; route(); }
+        await q(sb.rpc("admin_save_user_groups", { changes }));
+        unsaved = 0;
+        toast(t("savedChanges", { n: changes.length }));
+        if (changes.some((c) => c.user_id === me.id)) { me = null; return route(); }
+        adminUsers(box);
       } catch (e) { fail(e); busy(btn, false); }
     };
   }
 
   async function adminGroups(box) {
-    const groups = await q(sb.from("groups").select("*").order("sort_order").order("name"));
+    const [groups, users] = await Promise.all([
+      q(sb.from("groups").select("*").order("sort_order").order("name")),
+      q(sb.rpc("admin_list_users")),
+    ]);
     const counts = {};
-    const users = await q(sb.rpc("admin_list_users"));
     for (const u of users) for (const g of u.group_ids) counts[g] = (counts[g] || 0) + 1;
+    const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
+    let newSeq = 0;
     const flag = (name, on, label, title) =>
       `<label class="inline" title="${esc(title)}"><input type="checkbox" name="${name}" ${on ? "checked" : ""}>${label}</label>`;
     const rowHtml = (g) => `
-      <tr data-g="${g ? g.id : "new"}">
-        <td><input type="text" name="name" maxlength="40" value="${esc(g?.name || "")}" placeholder="${esc(t("groupNamePh"))}" required>
-          ${g && gName(g.name) !== g.name ? `<div class="muted small">${esc(gName(g.name))}</div>` : ""}</td>
+      <tr data-g="${g ? g.id : `new-${++newSeq}`}">
+        <td><input type="text" name="name" maxlength="40" value="${esc(g?.name || "")}" placeholder="${esc(t("groupNamePh"))}">
+          ${g && gName(g.name) !== g.name ? `<div class="muted small">${esc(gName(g.name))}</div>` : ""}
+          <span class="badge red del-badge">${t("willDelete")}</span></td>
         <td><input type="text" name="description" maxlength="200" value="${esc(g?.description || "")}" placeholder="${esc(t("descriptionPh"))}">
           ${g && gDesc(g.name, g.description) !== g.description ? `<div class="muted small">${esc(gDesc(g.name, g.description))}</div>` : ""}</td>
         <td><div class="checks" style="flex-direction:column">
@@ -861,45 +893,84 @@
         </div></td>
         <td><input type="number" name="sort_order" value="${g?.sort_order ?? 50}" style="width:70px"></td>
         <td>${g ? counts[g.id] || 0 : ""}</td>
-        <td><div class="row"><button class="btn sm primary" data-save>${g ? t("save") : t("add")}</button>
-          ${g ? `<button class="btn sm danger" data-del>${t("delete")}</button>` : ""}</div></td>
+        <td><button class="btn sm danger" type="button" data-del>${g ? t("delete") : t("remove")}</button></td>
       </tr>`;
     box.innerHTML = `
       <p class="muted small">${t("groupsHint")}</p>
       <div class="card table-wrap"><table>
         <thead><tr><th>${t("name")}</th><th>${t("description")}</th><th>${t("permissions")}</th><th>${t("order")}</th><th>${t("members")}</th><th></th></tr></thead>
-        <tbody>${groups.map(rowHtml).join("")}${rowHtml(null)}</tbody>
-      </table></div>`;
-    box.onchange = (ev) => ev.target.closest("tr")?.classList.add("changed");
+        <tbody id="gbody">${groups.map(rowHtml).join("")}</tbody>
+      </table>
+      <button class="btn" type="button" data-add style="margin-top:10px">＋ ${t("addGroupRow")}</button></div>
+      ${saveBarHtml()}`;
+
+    const read = (tr) => {
+      const v = (n) => $(`[name=${n}]`, tr);
+      return {
+        name: v("name").value.trim(),
+        description: v("description").value.trim(),
+        can_manage_plans: v("can_manage_plans").checked,
+        can_edit_assigned: v("can_edit_assigned").checked,
+        can_comment: v("can_comment").checked,
+        is_default: v("is_default").checked,
+        sort_order: Number(v("sort_order").value) || 0,
+      };
+    };
+    const isDirty = (tr) => {
+      const g = byId[tr.dataset.g];
+      if (!g) return !!read(tr).name;                // 新的一行：填了名字才算
+      if (tr.classList.contains("to-delete")) return true;
+      const v = read(tr);
+      return Object.keys(v).some((k) => v[k] !== (k === "description" ? g[k].trim() : g[k]));
+    };
+    const refresh = () => {
+      const rows = $$("#gbody tr", box);
+      rows.forEach((tr) => tr.classList.toggle("changed", isDirty(tr) && !tr.classList.contains("to-delete")));
+      paintSaveBar(box, rows.filter(isDirty).length);
+    };
+    box.oninput = refresh;
+    box.onchange = refresh;
     box.onclick = async (ev) => {
-      const btn = ev.target.closest("[data-save],[data-del]");
-      if (!btn) return;
-      const tr = btn.closest("tr");
-      const gid = tr.dataset.g;
-      try {
-        if (btn.hasAttribute("data-del")) {
-          const g = groups.find((x) => x.id === gid);
-          if (!confirm(t("confirmDeleteGroup", { name: gName(g.name), n: counts[gid] || 0 }))) return;
-          await q(sb.from("groups").delete().eq("id", gid));
-          toast(t("deleted"));
-          return adminGroups(box);
+      if (ev.target.closest("[data-add]")) {
+        $("#gbody", box).insertAdjacentHTML("beforeend", rowHtml(null));
+        $("#gbody tr:last-child [name=name]", box).focus();
+        return;
+      }
+      const del = ev.target.closest("[data-del]");
+      if (del) {
+        const tr = del.closest("tr");
+        if (!byId[tr.dataset.g]) tr.remove();             // 还没保存的新行，直接拿掉
+        else {
+          const on = tr.classList.toggle("to-delete");     // 已有的分组：标记删除，保存时才删
+          del.textContent = on ? t("undoDelete") : t("delete");
+          $$("input", tr).forEach((i) => (i.disabled = on));
         }
-        const v = (n) => $(`[name=${n}]`, tr);
-        const row = {
-          name: v("name").value.trim(),
-          description: v("description").value.trim(),
-          can_manage_plans: v("can_manage_plans").checked,
-          can_edit_assigned: v("can_edit_assigned").checked,
-          can_comment: v("can_comment").checked,
-          is_default: v("is_default").checked,
-          sort_order: Number(v("sort_order").value) || 0,
-        };
-        if (!row.name) return toast(t("groupNameRequired"), true);
-        if (row.can_manage_plans && !confirm(t("confirmManageFlag", { name: row.name }))) return;
-        busy(btn, true);
-        if (gid === "new") await q(sb.from("groups").insert(row));
-        else await q(sb.from("groups").update(row).eq("id", gid));
-        toast(t("saved"));
+        return refresh();
+      }
+      const btn = ev.target.closest("[data-save-all]");
+      if (!btn) return;
+      const rows = $$("#gbody tr", box).filter(isDirty);
+      if (!rows.length) return;
+      const kept = $$("#gbody tr", box).filter((tr) => !tr.classList.contains("to-delete") && (byId[tr.dataset.g] || read(tr).name));
+      if (kept.some((tr) => !read(tr).name)) return toast(t("groupNameRequired"), true);
+      const names = kept.map((tr) => read(tr).name);
+      if (new Set(names).size !== names.length) return toast(t("groupExists"), true);
+      const deleting = rows.filter((tr) => tr.classList.contains("to-delete")).map((tr) => byId[tr.dataset.g]);
+      if (deleting.length && !confirm(t("confirmDeleteGroups", {
+        names: deleting.map((g) => `${gName(g.name)} (${counts[g.id] || 0})`).join(t("listSep")),
+      }))) return;
+      const newManage = rows.filter((tr) => !tr.classList.contains("to-delete") && read(tr).can_manage_plans && !byId[tr.dataset.g]?.can_manage_plans);
+      for (const tr of newManage) if (!confirm(t("confirmManageFlag", { name: read(tr).name }))) return;
+      const changes = rows.map((tr) => {
+        const g = byId[tr.dataset.g];
+        if (g && tr.classList.contains("to-delete")) return { id: g.id, delete: true };
+        return g ? { id: g.id, ...read(tr) } : read(tr);
+      });
+      busy(btn, true);
+      try {
+        await q(sb.rpc("admin_save_groups", { changes }));
+        unsaved = 0;
+        toast(t("savedChanges", { n: changes.length }));
         me = null; // 自己的权限可能变了
         await loadMe();
         renderNav("admin");

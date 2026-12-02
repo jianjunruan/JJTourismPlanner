@@ -151,6 +151,16 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 td select { min-width: 110px; }
 tr.changed td { background: var(--warn-soft); }
 .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.savebar {
+  position: sticky; bottom: 12px; z-index: 5; margin-top: 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgba(3, 105, 161, .12);
+}
+.del-badge { display: none; margin-top: 6px; }
+tr.to-delete td { background: var(--danger-soft); }
+tr.to-delete input { opacity: .55; text-decoration: line-through; }
+tr.to-delete .del-badge { display: inline-block; }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .tabs a { padding: 8px 14px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; }

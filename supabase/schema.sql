@@ -278,6 +278,55 @@ drop trigger if exists profiles_admin_joins_group on public.profiles;
 create trigger profiles_admin_joins_group after insert or update of is_admin on public.profiles
   for each row execute function public.profiles_admin_joins_group();
 
+-- 管理后台「用户」页：一次保存多个人的分组，全部成功或全部不改。
+-- changes: [{"user_id": "...", "group_ids": ["...", ...]}, ...]
+create or replace function public.admin_save_user_groups(changes jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare c jsonb;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以改动用户分组' using errcode = '42501'; end if;
+  for c in select e from jsonb_array_elements(coalesce(changes, '[]'::jsonb)) e loop
+    perform public.admin_set_user_groups(
+      (c->>'user_id')::uuid,
+      coalesce((select array_agg(x::uuid) from jsonb_array_elements_text(c->'group_ids') x), '{}'));
+  end loop;
+end;
+$$;
+
+-- 管理后台「分组」页：一次保存所有新增、修改和删除，全部成功或全部不改。
+-- changes: [{"id": "..." 或没有(新增), "delete": true 或没有, "name", "description", "can_manage_plans",
+--            "can_edit_assigned", "can_comment", "is_default", "sort_order"}, ...]
+create or replace function public.admin_save_groups(changes jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare c jsonb;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以设置分组' using errcode = '42501'; end if;
+  -- 先删除，再修改，最后新增（这样删掉的名字可以马上给别的分组用）
+  for c in select e from jsonb_array_elements(coalesce(changes, '[]'::jsonb)) e
+           order by case when (e->>'delete')::boolean then 0 when e ? 'id' then 1 else 2 end loop
+    if coalesce((c->>'delete')::boolean, false) then
+      delete from public.groups where id = (c->>'id')::uuid;
+    elsif c ? 'id' then
+      update public.groups set
+        name = btrim(c->>'name'),
+        description = coalesce(btrim(c->>'description'), ''),
+        can_manage_plans = coalesce((c->>'can_manage_plans')::boolean, false),
+        can_edit_assigned = coalesce((c->>'can_edit_assigned')::boolean, false),
+        can_comment = coalesce((c->>'can_comment')::boolean, false),
+        is_default = coalesce((c->>'is_default')::boolean, false),
+        sort_order = coalesce((c->>'sort_order')::integer, 0)
+      where id = (c->>'id')::uuid;
+    else
+      insert into public.groups (name, description, can_manage_plans, can_edit_assigned, can_comment, is_default, sort_order)
+      values (btrim(c->>'name'), coalesce(btrim(c->>'description'), ''),
+              coalesce((c->>'can_manage_plans')::boolean, false), coalesce((c->>'can_edit_assigned')::boolean, false),
+              coalesce((c->>'can_comment')::boolean, false), coalesce((c->>'is_default')::boolean, false),
+              coalesce((c->>'sort_order')::integer, 0));
+    end if;
+  end loop;
+end;
+$$;
+
 -- 设置一个计划的可见范围和领队（整组替换，一次保存）。
 -- entries: [{"group_id": "...", "effect": "allow"}, {"user_id": "...", "effect": "deny"}, ...]
 create or replace function public.set_plan_access(p uuid, entries jsonb, leader_ids uuid[])
@@ -455,7 +504,7 @@ grant execute on function
   public.has_comment_role(), public.is_plan_leader(uuid), public.can_view_plan(uuid), public.can_edit_plan(uuid),
   public.can_comment_plan(uuid), public.plan_of_segment(uuid), public.my_permissions(), public.plan_permissions(uuid),
   public.admin_list_users(), public.admin_set_user_groups(uuid, uuid[]),
-  public.set_plan_access(uuid, jsonb, uuid[])
+  public.set_plan_access(uuid, jsonb, uuid[]), public.admin_save_user_groups(jsonb), public.admin_save_groups(jsonb)
 to authenticated;
 
 -- 给 .github/workflows/keep-supabase-awake.yml 用：不读任何数据，只让数据库动一下，免费项目就不会因闲置被暂停。
