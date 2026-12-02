@@ -126,6 +126,12 @@
     const txt = btn.querySelector(".dp-txt");
     txt.id = btn.id + "-t";
     if (input.dataset.labelledby) btn.setAttribute("aria-labelledby", `${input.dataset.labelledby} ${txt.id}`);
+    // 可以不设日期的栏位：有日期时旁边显示 ×，一点就清空，不用打开日历
+    if (input._dpClear) {
+      input._dpClear.hidden = !isDay(input.value);
+      input._dpClear.setAttribute("aria-label", tr("clear"));
+      input._dpClear.title = tr("clear");
+    }
   }
   function enhance(root = document) {
     root.querySelectorAll("input[data-datepicker]").forEach((input) => {
@@ -136,7 +142,19 @@
       btn.id = input.id ? `${input.id}-btn` : `dp-${++uid}`;
       btn.setAttribute("aria-haspopup", "dialog");
       btn.addEventListener("click", () => open(input));
-      input.after(btn);
+      const wrap = document.createElement("span");
+      wrap.className = "dp-wrap";
+      wrap.append(btn);
+      if (input.dataset.optional !== undefined) {
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "dp-clear";
+        x.textContent = "×";
+        x.addEventListener("click", () => { setValue(input, ""); btn.focus(); });
+        wrap.append(x);
+        input._dpClear = x;
+      }
+      input.after(wrap);
       input._dpBtn = btn;
       refresh(input);
     });

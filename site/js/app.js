@@ -554,7 +554,10 @@
                 data-min-field="start_date" data-quick="min,week" data-min-label="${esc(t("sameDayAsStart"))}"
                 data-placeholder="${esc(t("dateNotSet"))}" data-labelledby="ed-label"></div>
           </div>
-          <div id="main-range-info"></div>
+          <div class="spread" style="align-items:flex-start">
+            <div id="main-range-info"></div>
+            <button type="button" class="linkbtn small hidden" id="clear-dates" style="margin-top:6px">${t("clearDates")}</button>
+          </div>
           <div class="opts-box">
             <div class="spread"><b>${t("dateOptions")}</b><span class="muted small">${t("holidayRef")}</span></div>
             <p class="muted small" style="margin:.2rem 0 .6rem">${t("dateOptionsHint")}</p>
@@ -618,7 +621,22 @@
         toast(t("usedAsDates"));
       }
     });
-    const paintMain = () => ($("#main-range-info").innerHTML = rangeInfoHtml($("#sd").value, $("#ed").value));
+    const paintMain = () => {
+      $("#main-range-info").innerHTML = rangeInfoHtml($("#sd").value, $("#ed").value);
+      $("#clear-dates").classList.toggle("hidden", !$("#sd").value && !$("#ed").value);
+    };
+    // 日期定了又有变：一次清空出发和返回日期，改回「未定」。原来的日期如果不在可选时间段里，就先放进去，免得丢掉
+    $("#clear-dates").onclick = () => {
+      const a = $("#sd").value, b = $("#ed").value;
+      const listed = $$("[data-opt]").some((r) => $("[data-opt-start]", r).value === a && $("[data-opt-end]", r).value === b);
+      if (a && b && !listed && $$("[data-opt]").length < 10) {
+        addOpt({ start: a, end: b, note: t("originalDates") });
+        toast(t("datesClearedKept"));
+      } else toast(t("datesCleared"));
+      $("#sd").value = ""; $("#ed").value = "";
+      JJDatePicker.refresh($("#sd")); JJDatePicker.refresh($("#ed"));
+      paintMain();
+    };
 
     JJDatePicker.enhance(main);
     paintMain();
