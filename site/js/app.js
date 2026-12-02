@@ -87,6 +87,51 @@
   }
   const mapLink = (place) =>
     place ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}" target="_blank" rel="noopener">📍 ${esc(place)}</a>` : "";
+  // ───────── 分组颜色 ─────────
+  const isHex = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+  const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const rgbToHex = (c) => "#" + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+  // 把 a 往 b 混 w（0–1）
+  const mix = (a, b, w) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.map((v, i) => v * (1 - w) + y[i] * w)); };
+  const lum = (h) => {
+    const [r, g, b] = hexToRgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // 把颜色调深（或调亮）到在背景上看得清（对比度 ≥ 4.5）
+  const readable = (c, bg, toward) => { for (let i = 0; i < 25 && contrast(c, bg) < 4.6; i++) c = mix(c, toward, 0.12); return c; };
+  // 浅色 / 深色主题：默认浅色，右上角按钮切换，每个浏览器记住自己的选择
+  const THEME_KEY = "jj-tour-theme";
+  const darkMode = () => document.documentElement.dataset.theme === "dark";
+  function setDark(on) {
+    if (on) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem(THEME_KEY, on ? "dark" : "light"); } catch (e) { /* 隐私模式读写不了也没关系 */ }
+  }
+  // 分组标签：用分组颜色的浅底 + 看得清的字
+  function groupBadge(name, color, extra = "") {
+    if (!isHex(color)) return `<span class="badge ${extra}">${esc(gName(name))}</span>`;
+    const bg = darkMode() ? mix(color, "#13233a", 0.7) : mix(color, "#ffffff", 0.85);
+    const fg = readable(color, bg, darkMode() ? "#ffffff" : "#000000");
+    return `<span class="badge ${extra}" style="background:${bg};color:${fg}">${esc(gName(name))}</span>`;
+  }
+  const groupDot = (color) => (isHex(color) ? `<span class="gdot" style="background:${color}"></span>` : "");
+  // 喜好气泡：同一个词永远是同一种颜色，不同的词颜色各不相同
+  const BUBBLE_COLORS = ["#0ea5e9", "#16a34a", "#ea580c", "#db2777", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626", "#4f46e5", "#059669"];
+  // 第 n 个气泡用第 n 种颜色，挨着的两个颜色一定不同；不给序号时按文字算（头像用）
+  function interestColor(text, index) {
+    let h = 0;
+    for (const ch of String(text).toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    const c = BUBBLE_COLORS[(index ?? h) % BUBBLE_COLORS.length];
+    const bg = darkMode() ? mix(c, "#13233a", 0.7) : mix(c, "#ffffff", 0.84);
+    return { bg, fg: readable(c, bg, darkMode() ? "#ffffff" : "#000000") };
+  }
+  const interestChip = (text, index, extra = "") => {
+    const { bg, fg } = interestColor(text, index);
+    return `<span class="chip" style="background:${bg};color:${fg}">${esc(text)}${extra}</span>`;
+  };
+  const PRESET_COLORS = ["#0369a1", "#0891b2", "#16a34a", "#ea580c", "#dc2626", "#db2777", "#7c3aed", "#a16207", "#64748b"];
+
   const siteUrl = () => location.origin + location.pathname;
   const go = (hash) => {
     if (location.hash === hash) route();
@@ -100,18 +145,46 @@
   }
 
   // ───────── 启动 ─────────
+  // 管理后台有没保存的修改时，离开页面或切换语言前先问一下
+  let unsaved = 0;
+  const leaveOk = () => !unsaved || confirm(t("leaveUnsaved"));
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (a && unsaved && !confirm(t("leaveUnsaved"))) { e.preventDefault(); e.stopPropagation(); }
+    else if (a) unsaved = 0;
+  }, true);
+  window.addEventListener("beforeunload", (e) => { if (unsaved) { e.preventDefault(); e.returnValue = ""; } });
+
   // 页面上固定的文字（网站名、版本号、语言按钮），切换语言时重画
   function paintChrome() {
     $("#site-name").textContent = t("siteName");
     document.title = t("siteName");
     if (CFG.version) $("#version").textContent = `${t("siteName")} v${CFG.version}`;
+    const tb = $("#theme-btn");
+    const dark = darkMode();
+    // 显示要切换到的那一边：现在是浅色就显示月亮
+    tb.innerHTML = dark
+      ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`
+      : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+    tb.title = dark ? t("themeToLight") : t("themeToDark");
+    tb.setAttribute("aria-label", tb.title);
     const lb = $("#lang-btn");
     lb.textContent = t("langSwitch");
     lb.title = t("langSwitchTitle");
   }
   paintChrome();
   let started = false;
+  $("#theme-btn").onclick = () => {
+    setDark(!darkMode());
+    paintChrome();
+    if (!started) return;
+    applyTheme(theme.color, theme.logo);       // 分组颜色按新的底色重新算
+    renderNav(navActive);
+    if (!unsaved) route();                      // 重画页面上的彩色标签（有没保存的修改时不重画，免得丢掉修改）
+  };
   $("#lang-btn").onclick = () => {
+    if (!leaveOk()) return;
+    unsaved = 0;
     I18N.set(I18N.lang === "zh" ? "en" : "zh");
     paintChrome();
     if (started) { renderNav(navActive); route(); }
@@ -142,6 +215,43 @@
   let me = null; // { id, display_name, is_admin, perms }
   let meFor = null;
 
+  // ───────── 分组主题：网站颜色和左上角 logo 跟着自己所在的分组 ─────────
+  const LOGO_BUCKET = "group-logos";
+  const logoUrl = (path) => (path ? sb.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl : "");
+  const defaultFavicon = $("link[rel=icon]")?.getAttribute("href");
+  let theme = { color: null, logo: null };
+  function applyTheme(color, logo) {
+    theme = { color: isHex(color) ? color : null, logo: logo || null };
+    const root = document.documentElement.style;
+    const vars = ["--brand", "--brand-soft", "--accent", "--on-brand", "--cloud"];
+    if (!theme.color) vars.forEach((v) => root.removeProperty(v));
+    else if (darkMode()) {
+      root.setProperty("--brand", readable(mix(theme.color, "#ffffff", 0.2), "#13233a", "#ffffff"));
+      root.setProperty("--brand-soft", mix(theme.color, "#13233a", 0.72));
+      root.setProperty("--accent", mix(theme.color, "#ffffff", 0.15));
+      root.setProperty("--on-brand", "#0b1726");
+      root.setProperty("--cloud", mix(theme.color, "#13233a", 0.6));
+    } else {
+      root.setProperty("--brand", readable(theme.color, "#ffffff", "#000000"));
+      root.setProperty("--brand-soft", mix(theme.color, "#ffffff", 0.86));
+      root.setProperty("--accent", theme.color);
+      root.setProperty("--on-brand", "#ffffff");
+      root.setProperty("--cloud", mix(theme.color, "#ffffff", 0.7));
+    }
+    const meta = $("meta[name=theme-color]");
+    if (meta) meta.content = theme.color || "#0ea5e9";
+    // logo：有分组 logo 就换掉飞机，浏览器标签页图标也一起换
+    const img = $("#brand-img"), svg = $(".brand-logo");
+    const url = logoUrl(theme.logo);
+    if (img) {
+      img.classList.toggle("hidden", !url);
+      if (url) img.src = url; else img.removeAttribute("src");
+    }
+    if (svg) svg.classList.toggle("hidden", !!url);
+    const fav = $("link[rel=icon]");
+    if (fav) { fav.href = url || defaultFavicon; fav.type = url ? "" : "image/svg+xml"; }
+  }
+
   sb.auth.onAuthStateChange((event, s) => {
     const prevUser = session?.user?.id || null;
     session = s;
@@ -169,11 +279,12 @@
   async function loadMe() {
     if (me && meFor === session.user.id) return me;
     const [profile, perms] = await Promise.all([
-      q(sb.from("profiles").select("id, display_name, is_admin").eq("id", session.user.id).maybeSingle()),
+      q(sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle()),
       q(sb.rpc("my_permissions")),
     ]);
     me = { ...(profile || { id: session.user.id, display_name: "" }), perms };
     meFor = session.user.id;
+    applyTheme(perms.theme_color, perms.theme_logo);
     return me;
   }
 
@@ -205,6 +316,7 @@
     const [a, b, c] = parts;
     main.onclick = null;
     main.onchange = null;
+    unsaved = 0;
     try {
       if (recoveryMode && session) {
         renderNav("me");
@@ -212,6 +324,7 @@
       }
       if (!session) {
         me = null;
+        if (theme.color || theme.logo) applyTheme(null, null);
         renderNav(a);
         if (a === "register") return viewRegister();
         if (a === "forgot") return viewForgot();
@@ -229,6 +342,7 @@
       if (a === "new") { renderNav("plans"); return viewPlanForm(null); }
       if (a === "admin") { renderNav("admin"); return viewAdmin(b === "groups" ? "groups" : "users"); }
       if (a === "me") { renderNav("me"); return viewMe(); }
+      if (a === "user" && isUuid(b)) { renderNav(b === me.id ? "me" : "plans"); return viewUser(b); }
       renderNav("plans");
       return viewPlans();
     } catch (e) {
@@ -377,7 +491,7 @@
       <div class="spread">
         <div>
           <h1>${t("navPlans")}</h1>
-          <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => `<span class="badge">${esc(gName(g))}</span>`).join("")}</div>
+          <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => groupBadge(g.name, g.color)).join("")}</div>
         </div>
         ${p.can_manage_plans ? `<a class="btn primary" href="#/new">${t("newPlan")}</a>` : ""}
       </div>
@@ -484,7 +598,7 @@
 
     const commentHtml = (c) => `
       <div class="comment" data-cid="${c.id}">
-        <div class="comment-head"><b>${esc(c.author?.display_name || t("deletedUser"))}</b>
+        <div class="comment-head">${c.author ? `<a class="author" href="#/user/${c.user_id}">${esc(c.author.display_name || t("noName"))}</a>` : `<b>${esc(t("deletedUser"))}</b>`}
           <span>${fmtDateTime(c.created_at)}${c.updated_at && c.updated_at !== c.created_at && new Date(c.updated_at) - new Date(c.created_at) > 1000 ? t("edited") : ""}</span>
           ${c.user_id === me.id ? `<button class="linkbtn small" data-act="cedit">${t("edit")}</button>` : ""}
           ${c.user_id === me.id || perm.can_edit ? `<button class="linkbtn danger small" data-act="cdel">${t("delete")}</button>` : ""}
@@ -531,7 +645,7 @@
           <div>
             <h1>${esc(plan.title)}</h1>
             <div class="muted">${esc(fmtRange(plan.start_date, plan.end_date))}${plan.destination ? " · " + esc(plan.destination) : ""}</div>
-            ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<span class="badge">${esc(l.profile?.display_name || "?")}</span>`).join("")}</div>` : ""}
+            ${leaders.length ? `<div class="small" style="margin-top:6px">${t("leadersLabel")}${leaders.map((l) => `<a class="badge" href="#/user/${l.user_id}">${esc(l.profile?.display_name || "?")}</a>`).join("")}</div>` : ""}
           </div>
           ${perm.can_manage ? `<div class="row">
             <a class="btn sm" href="#/plan/${id}/edit">✏️ ${t("editPlanBtn")}</a>
@@ -687,7 +801,9 @@
       if (u.group_ids.some((g) => gState[g] === "allow")) return [t("resGroupAllow"), "ok"];
       return [t("resNone"), "no"];
     }
-    const groupNames = (u) => u.group_ids.map((g) => gById[g] && gName(gById[g].name)).filter(Boolean).join(t("listSep")) || "—";
+    const groupBadges = (u) => u.group_ids.filter((g) => gById[g])
+      .sort((a, b) => gById[a].sort_order - gById[b].sort_order)
+      .map((g) => groupBadge(gById[g].name, gById[g].color)).join("") || "—";
 
     main.innerHTML = `
       <p><a href="#/plan/${id}">${t("backToPlan")}</a></p>
@@ -699,7 +815,7 @@
         <div class="table-wrap"><table>
           <thead><tr><th>${t("group")}</th><th>${t("permissions")}</th><th>${t("members")}</th><th>${t("setting")}</th></tr></thead>
           <tbody>${groups.map((g) => `
-            <tr><td><b>${esc(gName(g.name))}</b><div class="muted small">${esc(gDesc(g.name, g.description))}</div></td>
+            <tr><td>${groupBadge(g.name, g.color)}<div class="muted small">${esc(gDesc(g.name, g.description))}</div></td>
               <td class="small">${g.can_manage_plans ? t("permManageAll") : g.can_edit_assigned ? t("permLeader") : g.can_comment ? t("permViewComment") : t("permViewOnly")}</td>
               <td>${users.filter((u) => u.group_ids.includes(g.id)).length}</td>
               <td><select data-g="${g.id}" ${g.can_manage_plans ? `disabled title="${esc(t("managerAlwaysSees"))}"` : ""}>
@@ -718,7 +834,7 @@
           <tbody id="utbody">${users.map((u) => `
             <tr data-u="${u.id}" data-search="${esc((u.display_name + " " + u.email).toLowerCase())}">
               <td><b>${esc(u.display_name || t("noName"))}</b><div class="muted small">${esc(u.email)}</div></td>
-              <td class="small">${u.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${esc(groupNames(u))}</td>
+              <td class="small">${u.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${groupBadges(u)}</td>
               <td><select data-uset="${u.id}">
                 <option value="">${t("followGroup")}</option>
                 <option value="allow" ${uState[u.id] === "allow" ? "selected" : ""}>✅ ${t("allowView")}</option>
@@ -782,6 +898,18 @@
     return adminUsers($("#tab"));
   }
 
+  // 页面底部的「保存全部」条
+  const saveBarHtml = () => `
+      <div class="savebar">
+        <span class="muted small" data-dirty-count>${t("noChanges")}</span>
+        <button class="btn primary" type="button" data-save-all disabled>${t("saveAll")}</button>
+      </div>`;
+  function paintSaveBar(box, n) {
+    unsaved = n;
+    $("[data-dirty-count]", box).textContent = n ? t("unsavedN", { n }) : t("noChanges");
+    $("[data-save-all]", box).disabled = !n;
+  }
+
   async function adminUsers(box) {
     const [groups, users] = await Promise.all([
       q(sb.from("groups").select("*").order("sort_order").order("name")),
@@ -796,7 +924,7 @@
       <div class="spread"><p class="muted small" style="margin:0">${t("usersHint")}</p>
         <input type="search" id="usearch" placeholder="${esc(t("searchUser"))}" style="max-width:240px"></div>
       <div class="card table-wrap" style="margin-top:10px"><table>
-        <thead><tr><th>${t("user")}</th><th>${t("group")}</th><th></th></tr></thead>
+        <thead><tr><th>${t("user")}</th><th>${t("group")}</th></tr></thead>
         <tbody>${users.map((u) => `
           <tr data-u="${u.id}" data-search="${esc((u.display_name + " " + u.email).toLowerCase())}">
             <td><b>${esc(u.display_name || t("noName"))}</b>${u.id === me.id ? ` <span class="badge gray">${t("me")}</span>` : ""}
@@ -805,52 +933,59 @@
             <td><div class="checks">${groups.map((g) => {
               const locked = u.is_admin && g.id === adminGroupId; // 管理员自动在「管理」分组，不能取消
               return `<label class="inline"${locked ? ` title="${esc(t("adminLockedGroup"))}"` : ""}><input type="checkbox" value="${g.id}"
-                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${esc(gName(g.name))}${locked ? " 🔒" : ""}</label>`;
+                ${u.group_ids.includes(g.id) || locked ? "checked" : ""} ${locked ? "disabled" : ""}>${groupDot(g.color)}${esc(gName(g.name))}${locked ? " 🔒" : ""}</label>`;
             }).join("")}
             </div></td>
-            <td><button class="btn sm primary" data-save disabled>${t("save")}</button></td>
           </tr>`).join("")}
-        </tbody></table></div>`;
+        </tbody></table></div>
+      ${saveBarHtml()}`;
+    const rowIds = (tr) => $$("input[type=checkbox][value]", tr).filter((c) => c.checked).map((c) => c.value);
+    // 起点就是画出来的勾选（管理员锁定的「管理」也算在内）
+    const original = Object.fromEntries($$("tr[data-u]", box).map((tr) => [tr.dataset.u, rowIds(tr).sort().join(",")]));
+    const changed =() => $$("tr[data-u]", box).filter((tr) => rowIds(tr).sort().join(",") !== original[tr.dataset.u]);
     $("#usearch").oninput = (ev) => {
       const s = ev.target.value.trim().toLowerCase();
       $$("tbody tr", box).forEach((tr) => tr.classList.toggle("hidden", !!s && !tr.dataset.search.includes(s)));
     };
     box.onchange = (ev) => {
-      const tr = ev.target.closest("tr[data-u]");
-      if (!tr) return;
-      tr.classList.add("changed");
-      $("[data-save]", tr).disabled = false;
+      if (!ev.target.closest("tr[data-u]")) return;
+      const dirty = changed();
+      $$("tr[data-u]", box).forEach((tr) => tr.classList.toggle("changed", dirty.includes(tr)));
+      paintSaveBar(box, dirty.length);
     };
     box.onclick = async (ev) => {
-      const btn = ev.target.closest("[data-save]");
+      const btn = ev.target.closest("[data-save-all]");
       if (!btn) return;
-      const tr = btn.closest("tr");
-      const u = users.find((x) => x.id === tr.dataset.u);
-      const ids = $$("input[type=checkbox][value]", tr).filter((c) => c.checked).map((c) => c.value);
+      const rows = changed();
+      if (!rows.length) return;
+      const changes = rows.map((tr) => ({ user_id: tr.dataset.u, group_ids: rowIds(tr) }));
       busy(btn, true);
       try {
-        await q(sb.rpc("admin_set_user_groups", { target: u.id, new_group_ids: ids }));
-        u.group_ids = ids;
-        tr.classList.remove("changed");
-        busy(btn, false);
-        btn.disabled = true;
-        toast(t("savedUser", { name: u.display_name || u.email }));
-        if (u.id === me.id) { me = null; route(); }
+        await q(sb.rpc("admin_save_user_groups", { changes }));
+        unsaved = 0;
+        toast(t("savedChanges", { n: changes.length }));
+        if (changes.some((c) => c.user_id === me.id)) { me = null; return route(); }
+        adminUsers(box);
       } catch (e) { fail(e); busy(btn, false); }
     };
   }
 
   async function adminGroups(box) {
-    const groups = await q(sb.from("groups").select("*").order("sort_order").order("name"));
+    const [groups, users] = await Promise.all([
+      q(sb.from("groups").select("*").order("sort_order").order("name")),
+      q(sb.rpc("admin_list_users")),
+    ]);
     const counts = {};
-    const users = await q(sb.rpc("admin_list_users"));
     for (const u of users) for (const g of u.group_ids) counts[g] = (counts[g] || 0) + 1;
+    const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
+    let newSeq = 0;
     const flag = (name, on, label, title) =>
       `<label class="inline" title="${esc(title)}"><input type="checkbox" name="${name}" ${on ? "checked" : ""}>${label}</label>`;
     const rowHtml = (g) => `
-      <tr data-g="${g ? g.id : "new"}">
-        <td><input type="text" name="name" maxlength="40" value="${esc(g?.name || "")}" placeholder="${esc(t("groupNamePh"))}" required>
-          ${g && gName(g.name) !== g.name ? `<div class="muted small">${esc(gName(g.name))}</div>` : ""}</td>
+      <tr data-g="${g ? g.id : `new-${++newSeq}`}">
+        <td><input type="text" name="name" maxlength="40" value="${esc(g?.name || "")}" placeholder="${esc(t("groupNamePh"))}">
+          ${g && gName(g.name) !== g.name ? `<div class="muted small">${esc(gName(g.name))}</div>` : ""}
+          <span class="badge red del-badge">${t("willDelete")}</span></td>
         <td><input type="text" name="description" maxlength="200" value="${esc(g?.description || "")}" placeholder="${esc(t("descriptionPh"))}">
           ${g && gDesc(g.name, g.description) !== g.description ? `<div class="muted small">${esc(gDesc(g.name, g.description))}</div>` : ""}</td>
         <td><div class="checks" style="flex-direction:column">
@@ -859,47 +994,148 @@
           ${flag("can_comment", g ? g.can_comment : true, t("flagComment"), t("flagCommentTip"))}
           ${flag("is_default", g?.is_default, t("flagDefault"), t("flagDefaultTip"))}
         </div></td>
+        <td><div class="look">
+          <div class="row" style="gap:8px">
+            <input type="color" name="color" value="${isHex(g?.color) ? g.color : "#0ea5e9"}" data-set="${isHex(g?.color) ? "1" : ""}"
+              class="${isHex(g?.color) ? "" : "unset"}" aria-label="${esc(t("themeColor"))}">
+            <button type="button" class="linkbtn small" data-nocolor>${t("noColor")}</button>
+          </div>
+          <div class="swatches">${PRESET_COLORS.map((c) => `<button type="button" class="swatch" data-swatch="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}</div>
+          <div class="row logo-row" style="gap:8px">
+            <img class="logo-prev ${g?.logo_path ? "" : "hidden"}" src="${esc(logoUrl(g?.logo_path))}" alt="${esc(t("groupLogo"))}">
+            <label class="btn sm">${t("uploadLogo")}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden data-logo-file></label>
+            <button type="button" class="linkbtn danger small ${g?.logo_path ? "" : "hidden"}" data-nologo>${t("removeLogo")}</button>
+          </div>
+        </div></td>
         <td><input type="number" name="sort_order" value="${g?.sort_order ?? 50}" style="width:70px"></td>
         <td>${g ? counts[g.id] || 0 : ""}</td>
-        <td><div class="row"><button class="btn sm primary" data-save>${g ? t("save") : t("add")}</button>
-          ${g ? `<button class="btn sm danger" data-del>${t("delete")}</button>` : ""}</div></td>
+        <td><button class="btn sm danger" type="button" data-del>${g ? t("delete") : t("remove")}</button></td>
       </tr>`;
+    const LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg" };
+    const uploaded = new Set(); // 这次打开页面后上传的 logo，没用上的保存后删掉
+    const rowLogo = (tr) => (tr.dataset.logo === undefined ? byId[tr.dataset.g]?.logo_path || null : tr.dataset.logo || null);
+    const setLogo = (tr, path) => {
+      tr.dataset.logo = path || "";
+      const img = $(".logo-prev", tr);
+      img.classList.toggle("hidden", !path);
+      if (path) img.src = logoUrl(path); else img.removeAttribute("src");
+      $("[data-nologo]", tr).classList.toggle("hidden", !path);
+    };
+    const setColor = (tr, color) => {
+      const input = $("[name=color]", tr);
+      if (color) input.value = color;
+      input.dataset.set = color ? "1" : "";
+      input.classList.toggle("unset", !color);
+    };
     box.innerHTML = `
       <p class="muted small">${t("groupsHint")}</p>
       <div class="card table-wrap"><table>
-        <thead><tr><th>${t("name")}</th><th>${t("description")}</th><th>${t("permissions")}</th><th>${t("order")}</th><th>${t("members")}</th><th></th></tr></thead>
-        <tbody>${groups.map(rowHtml).join("")}${rowHtml(null)}</tbody>
-      </table></div>`;
-    box.onchange = (ev) => ev.target.closest("tr")?.classList.add("changed");
-    box.onclick = async (ev) => {
-      const btn = ev.target.closest("[data-save],[data-del]");
-      if (!btn) return;
-      const tr = btn.closest("tr");
-      const gid = tr.dataset.g;
+        <thead><tr><th>${t("name")}</th><th>${t("description")}</th><th>${t("permissions")}</th><th>${t("look")}</th><th>${t("order")}</th><th>${t("members")}</th><th></th></tr></thead>
+        <tbody id="gbody">${groups.map(rowHtml).join("")}</tbody>
+      </table>
+      <button class="btn" type="button" data-add style="margin-top:10px">＋ ${t("addGroupRow")}</button></div>
+      ${saveBarHtml()}`;
+
+    const read = (tr) => {
+      const v = (n) => $(`[name=${n}]`, tr);
+      return {
+        name: v("name").value.trim(),
+        description: v("description").value.trim(),
+        can_manage_plans: v("can_manage_plans").checked,
+        can_edit_assigned: v("can_edit_assigned").checked,
+        can_comment: v("can_comment").checked,
+        is_default: v("is_default").checked,
+        sort_order: Number(v("sort_order").value) || 0,
+        color: v("color").dataset.set ? v("color").value.toLowerCase() : null,
+        logo_path: rowLogo(tr),
+      };
+    };
+    const isDirty = (tr) => {
+      const g = byId[tr.dataset.g];
+      if (!g) return !!read(tr).name;                // 新的一行：填了名字才算
+      if (tr.classList.contains("to-delete")) return true;
+      const v = read(tr);
+      const was = { ...g, description: g.description.trim(), color: g.color ? g.color.toLowerCase() : null, logo_path: g.logo_path || null };
+      return Object.keys(v).some((k) => v[k] !== was[k]);
+    };
+    // 选了 logo 文件：马上上传到 Storage，点「保存全部」时才真正换上
+    const onLogoFile = async (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const tr = ev.target.closest("tr");
+      ev.target.value = "";
+      const ext = LOGO_TYPES[file.type];
+      if (!ext) return toast(t("logoType"), true);
+      if (file.size > 1024 * 1024) return toast(t("logoTooBig"), true);
+      const label = ev.target.closest("label");
+      label.classList.add("busy-label");
       try {
-        if (btn.hasAttribute("data-del")) {
-          const g = groups.find((x) => x.id === gid);
-          if (!confirm(t("confirmDeleteGroup", { name: gName(g.name), n: counts[gid] || 0 }))) return;
-          await q(sb.from("groups").delete().eq("id", gid));
-          toast(t("deleted"));
-          return adminGroups(box);
+        const path = `${(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))}.${ext}`;
+        await q(sb.storage.from(LOGO_BUCKET).upload(path, file, { contentType: file.type, upsert: false }));
+        uploaded.add(path);
+        setLogo(tr, path);
+        refresh();
+      } catch (e) { fail(e); } finally { label.classList.remove("busy-label"); }
+    };
+    const refresh = () => {
+      const rows = $$("#gbody tr", box);
+      rows.forEach((tr) => tr.classList.toggle("changed", isDirty(tr) && !tr.classList.contains("to-delete")));
+      paintSaveBar(box, rows.filter(isDirty).length);
+    };
+    box.oninput = (ev) => {
+      if (ev.target.name === "color") setColor(ev.target.closest("tr"), ev.target.value); // 用取色器选了颜色
+      refresh();
+    };
+    box.onchange = (ev) => (ev.target.matches("[data-logo-file]") ? onLogoFile(ev) : box.oninput(ev));
+    box.onclick = async (ev) => {
+      if (ev.target.closest("[data-add]")) {
+        $("#gbody", box).insertAdjacentHTML("beforeend", rowHtml(null));
+        $("#gbody tr:last-child [name=name]", box).focus();
+        return;
+      }
+      const sw = ev.target.closest("[data-swatch]");
+      if (sw) { setColor(sw.closest("tr"), sw.dataset.swatch); return refresh(); }
+      if (ev.target.closest("[data-nocolor]")) { setColor(ev.target.closest("tr"), null); return refresh(); }
+      if (ev.target.closest("[data-nologo]")) { setLogo(ev.target.closest("tr"), null); return refresh(); }
+      const del = ev.target.closest("[data-del]");
+      if (del) {
+        const tr = del.closest("tr");
+        if (!byId[tr.dataset.g]) tr.remove();             // 还没保存的新行，直接拿掉
+        else {
+          const on = tr.classList.toggle("to-delete");     // 已有的分组：标记删除，保存时才删
+          del.textContent = on ? t("undoDelete") : t("delete");
+          $$("input, button:not([data-del])", tr).forEach((i) => (i.disabled = on));
         }
-        const v = (n) => $(`[name=${n}]`, tr);
-        const row = {
-          name: v("name").value.trim(),
-          description: v("description").value.trim(),
-          can_manage_plans: v("can_manage_plans").checked,
-          can_edit_assigned: v("can_edit_assigned").checked,
-          can_comment: v("can_comment").checked,
-          is_default: v("is_default").checked,
-          sort_order: Number(v("sort_order").value) || 0,
-        };
-        if (!row.name) return toast(t("groupNameRequired"), true);
-        if (row.can_manage_plans && !confirm(t("confirmManageFlag", { name: row.name }))) return;
-        busy(btn, true);
-        if (gid === "new") await q(sb.from("groups").insert(row));
-        else await q(sb.from("groups").update(row).eq("id", gid));
-        toast(t("saved"));
+        return refresh();
+      }
+      const btn = ev.target.closest("[data-save-all]");
+      if (!btn) return;
+      const rows = $$("#gbody tr", box).filter(isDirty);
+      if (!rows.length) return;
+      const kept = $$("#gbody tr", box).filter((tr) => !tr.classList.contains("to-delete") && (byId[tr.dataset.g] || read(tr).name));
+      if (kept.some((tr) => !read(tr).name)) return toast(t("groupNameRequired"), true);
+      const names = kept.map((tr) => read(tr).name);
+      if (new Set(names).size !== names.length) return toast(t("groupExists"), true);
+      const deleting = rows.filter((tr) => tr.classList.contains("to-delete")).map((tr) => byId[tr.dataset.g]);
+      if (deleting.length && !confirm(t("confirmDeleteGroups", {
+        names: deleting.map((g) => `${gName(g.name)} (${counts[g.id] || 0})`).join(t("listSep")),
+      }))) return;
+      const newManage = rows.filter((tr) => !tr.classList.contains("to-delete") && read(tr).can_manage_plans && !byId[tr.dataset.g]?.can_manage_plans);
+      for (const tr of newManage) if (!confirm(t("confirmManageFlag", { name: read(tr).name }))) return;
+      const changes = rows.map((tr) => {
+        const g = byId[tr.dataset.g];
+        if (g && tr.classList.contains("to-delete")) return { id: g.id, delete: true };
+        return g ? { id: g.id, ...read(tr) } : read(tr);
+      });
+      busy(btn, true);
+      try {
+        await q(sb.rpc("admin_save_groups", { changes }));
+        unsaved = 0;
+        toast(t("savedChanges", { n: changes.length }));
+        // 删掉不再用的 logo 文件（换掉的、移除的、被删分组的、上传了却没用上的）
+        const inUse = new Set($$("#gbody tr", box).filter((tr) => !tr.classList.contains("to-delete")).map(rowLogo).filter(Boolean));
+        const unused = [...new Set([...groups.map((g) => g.logo_path), ...uploaded])].filter((p) => p && !inUse.has(p));
+        if (unused.length) sb.storage.from(LOGO_BUCKET).remove(unused).catch(() => {});
         me = null; // 自己的权限可能变了
         await loadMe();
         renderNav("admin");
@@ -922,7 +1158,7 @@
       <div class="card">
         <div class="muted small">${t("email")}</div><div>${esc(session.user.email)}</div>
         <div class="muted small" style="margin-top:8px">${t("group")}</div>
-        <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => `<span class="badge">${esc(gName(g))}</span>`).join("") || "—"}</div>
+        <div>${p.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}${p.groups.map((g) => groupBadge(g.name, g.color)).join("") || "—"}</div>
         <div class="muted small" style="margin-top:8px">${t("whatICanDo")}</div>
         <ul class="small" style="margin:.3rem 0 0">
           <li>${t("canView")}</li>
@@ -933,10 +1169,24 @@
         </ul>
       </div>
       <div class="card">
-        <h2 style="margin-top:0">${t("displayName")}</h2>
-        <form id="fname" class="row">
-          <input id="dname" type="text" maxlength="60" required value="${esc(me.display_name)}" style="flex:1;min-width:180px">
-          <button class="btn primary" type="submit">${t("save")}</button>
+        <div class="spread">
+          <h2 style="margin-top:0">${t("profile")}</h2>
+          <a class="small" href="#/user/${me.id}">${t("viewMyProfile")}</a>
+        </div>
+        <form id="fprofile">
+          <label for="dname">${t("displayName")}</label>
+          <input id="dname" type="text" maxlength="60" required value="${esc(me.display_name)}">
+          <label for="bio">${t("bio")}</label>
+          <textarea id="bio" maxlength="500" rows="4" placeholder="${esc(t("bioPh"))}">${esc(me.bio || "")}</textarea>
+          <div class="muted small" id="bio-count" style="text-align:right"></div>
+          <label for="interest-input">${t("interests")}</label>
+          <div class="chips" id="chips"></div>
+          <div class="row" style="margin-top:8px">
+            <input id="interest-input" type="text" maxlength="200" placeholder="${esc(t("interestsPh"))}" style="flex:1;min-width:160px">
+            <button class="btn" type="button" id="add-interest">＋ ${t("addInterest")}</button>
+          </div>
+          <div class="muted small" style="margin-top:4px">${t("interestsHint")}</div>
+          <button class="btn primary" type="submit" style="margin-top:14px">${t("saveProfile")}</button>
         </form>
       </div>
       <div class="card">
@@ -949,14 +1199,51 @@
           <button class="btn primary" type="submit" style="margin-top:12px">${t("changePassword")}</button>
         </form>
       </div>`;
-    $("#fname").onsubmit = async (ev) => {
+    // 喜好：一个个气泡，× 删除；输入框按回车或点「添加」加一个
+    let interests = Array.isArray(me.interests) ? [...me.interests] : [];
+    const paintChips = () => {
+      $("#chips").innerHTML = interests.length
+        ? interests.map((x, i) => interestChip(x, i, `<button type="button" class="chip-x" data-rm="${i}" aria-label="${esc(t("removeInterest", { x }))}">×</button>`)).join("")
+        : `<span class="muted small">${t("noInterestsYet")}</span>`;
+    };
+    const addInterest = () => {
+      const input = $("#interest-input");
+      // 可以一次输入好几个，用逗号、顿号分开
+      const parts = input.value.split(/[,，、;；\n]/).map((x) => x.trim()).filter(Boolean);
+      for (const x of parts) {
+        if ([...x].length > 20) { toast(t("interestTooLong"), true); continue; }
+        if (interests.some((y) => y.toLowerCase() === x.toLowerCase())) continue;
+        if (interests.length >= 20) { toast(t("interestsMax"), true); break; }
+        interests.push(x);
+      }
+      input.value = "";
+      paintChips();
+      input.focus();
+    };
+    const paintCount = () => ($("#bio-count").textContent = `${[...$("#bio").value].length} / 500`);
+    paintChips();
+    paintCount();
+    $("#bio").oninput = paintCount;
+    $("#add-interest").onclick = addInterest;
+    $("#interest-input").onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); addInterest(); }
+    };
+    $("#chips").onclick = (e) => {
+      const b = e.target.closest("[data-rm]");
+      if (b) { interests.splice(Number(b.dataset.rm), 1); paintChips(); }
+    };
+    $("#fprofile").onsubmit = async (ev) => {
       ev.preventDefault();
+      if ($("#interest-input").value.trim()) addInterest(); // 输入框里还有没加进去的，也一起加上
+      const row = { display_name: $("#dname").value.trim(), bio: $("#bio").value.trim(), interests };
+      const btn = $("button[type=submit]", ev.target);
+      busy(btn, true);
       try {
-        await q(sb.from("profiles").update({ display_name: $("#dname").value.trim() }).eq("id", me.id));
-        me.display_name = $("#dname").value.trim();
+        await q(sb.from("profiles").update(row).eq("id", me.id));
+        Object.assign(me, row);
         renderNav("me");
         toast(t("saved"));
-      } catch (e) { fail(e); }
+      } catch (e) { fail(e); } finally { busy(btn, false); }
     };
     $("#fpw").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -966,5 +1253,33 @@
       ev.target.reset();
       toast(t("pwChanged"));
     };
+  }
+
+  // ───────── 个人资料页（登录的人都能看） ─────────
+  async function viewUser(id) {
+    main.innerHTML = `<p class="muted">${t("loading")}</p>`;
+    const u = await q(sb.from("profiles").select("*").eq("id", id).maybeSingle());
+    if (!u) return (main.innerHTML = `<div class="notice error">${t("userNotFound")}</div>`);
+    const name = u.display_name || t("noName");
+    const interests = Array.isArray(u.interests) ? u.interests : [];
+    const mine = u.id === me.id;
+    main.innerHTML = `
+      <p><button type="button" class="linkbtn" id="back">${t("back")}</button></p>
+      <div class="card profile-card">
+        <div class="profile-head">
+          <div class="avatar" style="background:${interestColor(name).bg};color:${interestColor(name).fg}" aria-hidden="true">${esc([...name][0] || "?")}</div>
+          <div>
+            <h1 style="margin:0">${esc(name)}</h1>
+            ${u.is_admin ? `<span class="badge red">${t("admin")}</span>` : ""}
+            ${mine ? me.perms.groups.map((g) => groupBadge(g.name, g.color)).join("") : ""}
+          </div>
+          ${mine ? `<a class="btn sm" href="#/me" style="margin-left:auto">✏️ ${t("editProfile")}</a>` : ""}
+        </div>
+        <h2>${t("bio")}</h2>
+        ${u.bio ? `<p class="pre" style="margin:0">${esc(u.bio)}</p>` : `<p class="muted" style="margin:0">${t("noBio")}</p>`}
+        <h2>${t("interests")}</h2>
+        <div class="chips">${interests.length ? interests.map((x, i) => interestChip(x, i)).join("") : `<span class="muted">${t("noInterests")}</span>`}</div>
+      </div>`;
+    $("#back").onclick = () => (history.length > 1 ? history.back() : go("#/"));
   }
 })();

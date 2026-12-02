@@ -5,10 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>JJ 旅游计划</title>
-  <link rel="icon" type="image/svg+xml" href="img/favicon.svg?v=1.2.0">
-  <link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=1.2.0">
+  <link rel="icon" type="image/svg+xml" href="img/favicon.svg?v=1.2.1">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=1.2.1">
   <meta name="theme-color" content="#0ea5e9">
-  <link rel="stylesheet" href="css/style.css?v=1.2.0">
+  <script>
+    // 在页面画出来之前先套用记住的主题，避免闪一下浅色
+    try { if (localStorage.getItem("jj-tour-theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="css/style.css?v=1.2.1">
 </head>
 <body>
   <header class="topbar">
@@ -20,10 +24,12 @@
           <path class="logo-plane" d="M32 6 C34 6 35 8 35 10 V22 L53 32 V36 L35 31 V42 L40 46 V49 L32 47 L24 49 V46 L29 42 V31 L11 36 V32 L29 22 V10 C29 8 30 6 32 6 Z"/>
         </g>
       </svg>
+      <img id="brand-img" class="brand-img hidden" alt="">
       <span id="site-name">JJ 旅游计划</span>
     </a>
     <div class="row" style="gap:6px">
       <nav id="nav" class="nav"></nav>
+      <button type="button" id="theme-btn" class="lang-btn icon-btn"></button>
       <button type="button" id="lang-btn" class="lang-btn">EN</button>
     </div>
   </header>
@@ -35,8 +41,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"
           integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
-  <script src="js/config.js?v=1.2.0"></script>
-  <script src="js/i18n.js?v=1.2.0"></script>
-  <script src="js/app.js?v=1.2.0"></script>
+  <script src="js/config.js?v=1.2.1"></script>
+  <script src="js/i18n.js?v=1.2.1"></script>
+  <script src="js/app.js?v=1.2.1"></script>
 </body>
 </html>
