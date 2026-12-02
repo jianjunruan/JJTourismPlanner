@@ -8,6 +8,10 @@
   <link rel="icon" type="image/svg+xml" href="img/favicon.svg?v=1.2.1">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=1.2.1">
   <meta name="theme-color" content="#0ea5e9">
+  <script>
+    // 在页面画出来之前先套用记住的主题，避免闪一下浅色
+    try { if (localStorage.getItem("jj-tour-theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}
+  </script>
   <link rel="stylesheet" href="css/style.css?v=1.2.1">
 </head>
 <body>
@@ -25,6 +29,7 @@
     </a>
     <div class="row" style="gap:6px">
       <nav id="nav" class="nav"></nav>
+      <button type="button" id="theme-btn" class="lang-btn icon-btn"></button>
       <button type="button" id="lang-btn" class="lang-btn">EN</button>
     </div>
   </header>

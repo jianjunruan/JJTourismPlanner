@@ -16,9 +16,11 @@
   --warn-soft: #fff7e0;
   --ok: #15803d;
   --radius: 10px;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+/* 深色主题：右上角的按钮切换（默认浅色），选择记在浏览器里 */
+:root[data-theme="dark"] {
+    color-scheme: dark;
     --bg: #0b1726;          /* 夜空 */
     --card: #13233a;
     --text: #e2e8f0;
@@ -34,7 +36,6 @@
     --danger-soft: #3a1f1c;
     --warn-soft: #3a3218;
     --ok: #4ade80;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -71,6 +72,7 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
   color: var(--text); font: inherit; font-size: .85rem; cursor: pointer;
 }
 .lang-btn:hover { border-color: var(--brand); color: var(--brand); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 32px; }
 
 .container { max-width: 920px; margin: 0 auto; padding: 20px 16px 60px; }
 .narrow { max-width: 420px; margin: 30px auto; }

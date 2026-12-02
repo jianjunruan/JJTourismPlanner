@@ -100,7 +100,14 @@
   const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   // 把颜色调深（或调亮）到在背景上看得清（对比度 ≥ 4.5）
   const readable = (c, bg, toward) => { for (let i = 0; i < 25 && contrast(c, bg) < 4.6; i++) c = mix(c, toward, 0.12); return c; };
-  const darkMode = () => window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+  // 浅色 / 深色主题：默认浅色，右上角按钮切换，每个浏览器记住自己的选择
+  const THEME_KEY = "jj-tour-theme";
+  const darkMode = () => document.documentElement.dataset.theme === "dark";
+  function setDark(on) {
+    if (on) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem(THEME_KEY, on ? "dark" : "light"); } catch (e) { /* 隐私模式读写不了也没关系 */ }
+  }
   // 分组标签：用分组颜色的浅底 + 看得清的字
   function groupBadge(name, color, extra = "") {
     if (!isHex(color)) return `<span class="badge ${extra}">${esc(gName(name))}</span>`;
@@ -153,12 +160,28 @@
     $("#site-name").textContent = t("siteName");
     document.title = t("siteName");
     if (CFG.version) $("#version").textContent = `${t("siteName")} v${CFG.version}`;
+    const tb = $("#theme-btn");
+    const dark = darkMode();
+    // 显示要切换到的那一边：现在是浅色就显示月亮
+    tb.innerHTML = dark
+      ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`
+      : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+    tb.title = dark ? t("themeToLight") : t("themeToDark");
+    tb.setAttribute("aria-label", tb.title);
     const lb = $("#lang-btn");
     lb.textContent = t("langSwitch");
     lb.title = t("langSwitchTitle");
   }
   paintChrome();
   let started = false;
+  $("#theme-btn").onclick = () => {
+    setDark(!darkMode());
+    paintChrome();
+    if (!started) return;
+    applyTheme(theme.color, theme.logo);       // 分组颜色按新的底色重新算
+    renderNav(navActive);
+    if (!unsaved) route();                      // 重画页面上的彩色标签（有没保存的修改时不重画，免得丢掉修改）
+  };
   $("#lang-btn").onclick = () => {
     if (!leaveOk()) return;
     unsaved = 0;
@@ -228,7 +251,6 @@
     const fav = $("link[rel=icon]");
     if (fav) { fav.href = url || defaultFavicon; fav.type = url ? "" : "image/svg+xml"; }
   }
-  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme(theme.color, theme.logo));
 
   sb.auth.onAuthStateChange((event, s) => {
     const prevUser = session?.user?.id || null;
