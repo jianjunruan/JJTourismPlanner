@@ -1121,8 +1121,14 @@
       q(sb.from("plan_leaders").select("user_id, profile:profiles(display_name)").eq("plan_id", id)),
     ]);
     // 跟团成员（数据库还没加这张表时 members = null，整个区块不显示）
-    const members = await sb.from("plan_members").select("user_id, joined_at, profile:profiles(display_name)").eq("plan_id", id).order("joined_at")
+    // （plan_members 连到 profiles 两次：成员本人和添加的人，所以名字另外查，避免关系不明确而整块不显示）
+    const members = await sb.from("plan_members").select("user_id, joined_at").eq("plan_id", id).order("joined_at")
       .then((r) => { if (r.error) console.warn("plan_members:", r.error); return r.error ? null : r.data || []; }, () => null);
+    if (members && members.length) {
+      const { data: names } = await sb.from("profiles").select("id, display_name").in("id", members.map((m) => m.user_id));
+      const byId = Object.fromEntries((names || []).map((n) => [n.id, n]));
+      for (const m of members) m.profile = byId[m.user_id] || null;
+    }
     const iJoined = !!members && members.some((m) => m.user_id === me.id);
     const segIds = segments.map((s) => s.id);
     const comments = segIds.length
