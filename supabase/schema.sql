@@ -183,6 +183,12 @@ alter table public.plans add constraint plans_route_map_ok check (
 alter table public.plans drop constraint if exists plans_bg_path_ok;
 alter table public.plans add constraint plans_bg_path_ok check (
   bg_path = '' or (bg_path ~ '^[0-9a-f-]{36}/bg-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(bg_path, '/', 1) = id::text));
+-- 汇率：1 预算币种 = fx_rate 当地币种（例如 1 SGD = 23.5 TWD），计划页预算显示当地钱
+alter table public.plans add column if not exists fx_rate numeric(14,6);
+alter table public.plans add column if not exists fx_currency text not null default '';
+alter table public.plans drop constraint if exists plans_fx_ok;
+alter table public.plans add constraint plans_fx_ok check (
+  (fx_rate is null or (fx_rate > 0 and fx_rate < 100000000)) and (fx_currency = '' or fx_currency ~ '^[A-Z]{3}$'));
 -- 行程段的大概预算（和计划用同一个币种、同样按每人或全团算）
 alter table public.segments add column if not exists budget numeric(12,2);
 alter table public.segments drop constraint if exists segments_budget_ok;

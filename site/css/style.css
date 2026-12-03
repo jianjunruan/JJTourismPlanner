@@ -397,3 +397,9 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
   border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .35); }
 .route-stops ol { margin: 10px 0; padding-left: 22px; line-height: 1.8; }
 .coord-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }
+
+/* 汇率 */
+.fx-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+.fx-row select { width: auto; }
+@media (max-width: 600px) { .fx-row { grid-template-columns: auto 1fr auto; } .fx-row #fx-fetch { grid-column: 1 / -1; } }
+.fx-line { margin-top: 2px; color: var(--muted); }
