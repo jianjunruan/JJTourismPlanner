@@ -846,6 +846,15 @@
               <option value="group" ${plan.budget_per_person === false ? "selected" : ""}>${t("wholeGroup")}</option></select>
           </div>
           <div class="muted small">${t("budgetHint")}</div>
+          <label for="fx-rate">💱 ${t("fxRate")}</label>
+          <div class="fx-row">
+            <span id="fx-base">1 ${esc(plan.budget_currency || "SGD")} =</span>
+            <input id="fx-rate" type="text" inputmode="decimal" maxlength="14" value="${hasAmt(plan.fx_rate) ? esc(String(Number(plan.fx_rate))) : ""}" placeholder="${esc(t("fxRatePh"))}">
+            <select id="fx-cur" aria-label="${esc(t("currency"))}">${CURRENCIES.map((c) =>
+              `<option value="${c}" ${(plan.fx_currency || "TWD") === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+            <button type="button" class="btn sm" id="fx-fetch">🔄 ${t("fxFetch")}</button>
+          </div>
+          <div class="muted small" id="fx-note">${t("fxHint")}</div>
           <div class="row" style="margin-top:14px">
             <button class="btn primary" type="submit">${id ? t("save") : t("create")}</button>
             ${id ? `<button class="btn danger" type="button" id="del">${t("deletePlan")}</button>` : ""}
@@ -920,6 +929,21 @@
 
     JJDatePicker.enhance(main);
     paintMain();
+    // 汇率：预算币种换算成当地币种（例如 1 SGD = 23.5 TWD）；可以按「查当前汇率」自动填
+    $("#budget-cur").addEventListener("change", () => { $("#fx-base").textContent = `1 ${$("#budget-cur").value} =`; });
+    $("#fx-fetch").onclick = async (e) => {
+      const from = $("#budget-cur").value, to = $("#fx-cur").value;
+      if (from === to) return toast(t("fxSame"), true);
+      const b = e.currentTarget; busy(b, true);
+      try {
+        const r = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(from)}`);
+        const d = await r.json();
+        const rate = d && d.rates && d.rates[to];
+        if (!rate) throw new Error("fx");
+        $("#fx-rate").value = String(Math.round(rate * 10000) / 10000);
+        $("#fx-note").textContent = t("fxFetched", { d: (d.time_last_update_utc || "").slice(5, 16) });
+      } catch (err) { toast(t("fxFail"), true); } finally { busy(b, false); }
+    };
     // 背景图：只填网址。以前上传的背景图（bg_path）在没填网址时照旧显示，换成网址或移除时删掉旧文件
     const startBg = plan.bg_path || "";
     let bgPath = startBg;
@@ -1003,6 +1027,10 @@
       const cur = $("#budget-cur").value, perPerson = $("#budget-basis").value !== "group";
       // 和别的新栏一样：没用预算、数据库也还没有这几栏时不发
       if (budget !== null || cur !== "SGD" || !perPerson || (id && "budget_total" in plan)) Object.assign(row, { budget_total: budget, budget_currency: cur, budget_per_person: perPerson });
+      const fxRaw = $("#fx-rate").value.replace(/[,\s]/g, ""), fxCur = $("#fx-cur").value;
+      const fx = fxRaw ? Number(fxRaw) : null;
+      if (fxRaw && !(fx > 0 && fx < 1e8)) return toast(t("fxBad"), true);
+      if (fx !== null || (id && "fx_rate" in plan)) Object.assign(row, { fx_rate: fx, fx_currency: fx !== null ? fxCur : "" });
       let acard = $("#acard").value.trim();
       if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
       if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
@@ -1128,21 +1156,26 @@
     // 预算（仅供参考）
     const bCur = plan.budget_currency || "SGD";
     const bSuffix = plan.budget_per_person === false ? t("groupShort") : t("perPersonShort");
+    const fxRate = hasAmt(plan.fx_rate) && Number(plan.fx_rate) > 0 && plan.fx_currency && plan.fx_currency !== bCur ? Number(plan.fx_rate) : 0;
+    const fxCur = plan.fx_currency || "";
+    const local = (v) => (fxRate ? fmtMoney(Math.round(Number(v) * fxRate), fxCur) : "");
     const money = (v) => `${fmtMoney(v, bCur)}${bSuffix}`;
+    const moneyFx = (v) => `${money(v)}${fxRate ? `（≈ ${local(v)}）` : ""}`;
     const sumBudget = (list) => list.filter((x) => hasAmt(x.budget)).reduce((a, x) => a + Number(x.budget), 0);
     const segBudgetCount = segments.filter((x) => hasAmt(x.budget)).length;
     const segTotal = sumBudget(segments);
     let budgetHtml = "";
     if (hasAmt(plan.budget_total) || segBudgetCount) {
       const parts = [];
-      if (hasAmt(plan.budget_total)) parts.push(`<b>${t("budgetTotal")}</b> ${t("approx")} ${esc(money(plan.budget_total))}`);
-      if (segBudgetCount) parts.push(`${t("budgetSegSum")} ${esc(money(segTotal))}`);
+      if (hasAmt(plan.budget_total)) parts.push(`<b>${t("budgetTotal")}</b> ${t("approx")} ${esc(moneyFx(plan.budget_total))}`);
+      if (segBudgetCount) parts.push(`${t("budgetSegSum")} ${esc(moneyFx(segTotal))}`);
       if (hasAmt(plan.budget_total) && segBudgetCount) {
         const diff = Number(plan.budget_total) - segTotal;
         parts.push(diff >= 0 ? `<span class="ok">${t("budgetLeft", { m: esc(fmtMoney(diff, bCur)) })}</span>`
           : `<span class="no">${t("budgetOver", { m: esc(fmtMoney(-diff, bCur)) })}</span>`);
       }
-      budgetHtml = `<div class="budget-box">💰 ${parts.join(" · ")} <span class="muted small">${t("forReference")}</span></div>`;
+      budgetHtml = `<div class="budget-box">💰 ${parts.join(" · ")} <span class="muted small">${t("forReference")}</span>
+        ${fxRate ? `<div class="small fx-line">💱 ${t("fxRate")}：${esc(fmtMoney(1, bCur))} ≈ ${esc(fmtMoney(fxRate, fxCur))}</div>` : ""}</div>`;
     }
     // 集合时间 / 地点
     const meetHtml = (s) => (s.meet_time || s.meet_point
@@ -1174,7 +1207,7 @@
           <div>
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
             ${s.location ? `<div class="small">${mapLink(s.location, s.map_provider)}</div>` : ""}
-            ${hasAmt(s.budget) ? `<div class="small seg-budget">💰 ${t("approx")} ${esc(money(s.budget))}</div>` : ""}
+            ${hasAmt(s.budget) ? `<div class="small seg-budget">💰 ${t("approx")} ${esc(moneyFx(s.budget))}</div>` : ""}
             ${meetHtml(s)}
           </div>
           ${perm.can_edit ? `<div class="seg-actions"><button class="btn sm" data-act="sedit">${t("edit")}</button>
