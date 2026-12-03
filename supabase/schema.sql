@@ -189,6 +189,16 @@ alter table public.segments add constraint segments_meet_point_length check (cha
 alter table public.segments add column if not exists tt_note text not null default '';
 alter table public.segments drop constraint if exists segments_tt_note_length;
 alter table public.segments add constraint segments_tt_note_length check (char_length(tt_note) <= 120);
+-- 行程段图片网址（最多 5 张，https 开头），全部用封面的样子显示；第一张同时存进 cover_url
+alter table public.segments add column if not exists image_urls text[] not null default '{}';
+create or replace function public.image_urls_ok(a text[])
+returns boolean language sql immutable set search_path = '' as $$
+  select cardinality(a) <= 5
+     and coalesce((select bool_and(x ~ '^https://[^\s<>"]+$' and char_length(x) <= 500) from unnest(a) x), true);
+$$;
+grant execute on function public.image_urls_ok(text[]) to authenticated;
+alter table public.segments drop constraint if exists segments_image_urls_ok;
+alter table public.segments add constraint segments_image_urls_ok check (public.image_urls_ok(image_urls));
 alter table public.segments drop constraint if exists segments_cover_ok;
 alter table public.segments add constraint segments_cover_ok check (
   (cover_url = '' or (cover_url ~ '^https://[^\s<>"]+$' and char_length(cover_url) <= 500))
