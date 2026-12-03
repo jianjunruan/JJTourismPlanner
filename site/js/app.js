@@ -750,9 +750,11 @@
     const noAccess = p.pending && plans.length === 0;
     const bgUrls = (await signWithThumbs(plans.filter((x) => !safeHttpsUrl(x.bg_url)).map((x) => x.bg_path).filter(Boolean))).small;
     const bgOf = (x) => (safeHttpsUrl(x.bg_url) ? lighterImage(safeHttpsUrl(x.bg_url)) : bgUrls[x.bg_path] || "");
+    // 我加入了哪些团（数据库还没加这张表时当作没有）
+    const joined = new Set((await sb.from("plan_members").select("plan_id").eq("user_id", me.id).then((r) => r.data || [], () => [])).map((m) => m.plan_id));
     const card = (x) => `
       <a class="card plan-card${bgOf(x) ? " has-bg" : ""}" href="#/plan/${x.id}"${bgOf(x) ? ` style="--plan-bg:${esc(cssUrl(bgOf(x)))}"` : ""}>
-        <h3>${esc(x.title)}</h3>
+        <h3>${esc(x.title)}${joined.has(x.id) ? ` <span class="badge joined">✅ ${t("joinedBadge")}</span>` : ""}</h3>
         <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${routeText(x) ? " · " + esc(routeText(x)) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
       </a>`;
@@ -1097,6 +1099,10 @@
         .order("sort_order").order("created_at")),
       q(sb.from("plan_leaders").select("user_id, profile:profiles(display_name)").eq("plan_id", id)),
     ]);
+    // 跟团成员（数据库还没加这张表时 members = null，整个区块不显示）
+    const members = await sb.from("plan_members").select("user_id, joined_at, profile:profiles(display_name)").eq("plan_id", id).order("joined_at")
+      .then((r) => (r.error ? null : r.data || []), () => null);
+    const iJoined = !!members && members.some((m) => m.user_id === me.id);
     const segIds = segments.map((s) => s.id);
     const comments = segIds.length
       ? await q(sb.from("comments").select("id, segment_id, user_id, body, created_at, updated_at, author:profiles(display_name)")
@@ -1153,6 +1159,25 @@
         <p class="muted small">${t("routeHint")}</p>
       </div>`;
     };
+    // 跟团：大家可以加入 / 退出；管理的人可以手动加人、移除
+    const membersCard = () => `
+      <div class="card members-card" id="members">
+        <div class="spread">
+          <h2 style="margin:0">👥 ${t("membersTitle", { n: members.length })}</h2>
+          ${iJoined ? `<button type="button" class="btn sm" data-mact="leave">${t("leavePlan")}</button>`
+            : `<button type="button" class="btn sm primary" data-mact="join">➕ ${t("joinPlan")}</button>`}
+        </div>
+        ${members.length ? `<div class="member-list">${members.map((m) => {
+          const name = m.profile?.display_name || t("noName");
+          const c = interestColor(name);
+          return `<span class="member${m.user_id === me.id ? " me" : ""}">
+            <a href="#/user/${m.user_id}"><span class="avatar sm" style="background:${c.bg};color:${c.fg}" aria-hidden="true">${esc([...name][0] || "?")}</span>${esc(name)}</a>
+            ${perm.can_manage ? `<button type="button" class="member-x" data-mact="remove" data-uid="${m.user_id}" aria-label="${esc(t("removeMember", { name }))}">×</button>` : ""}
+          </span>`;
+        }).join("")}</div>` : `<p class="muted small">${t("noMembers")}</p>`}
+        ${perm.can_manage ? `<div class="member-add"><select id="member-pick" aria-label="${esc(t("addMember"))}"><option value="">${t("loadingUsers")}</option></select>
+          <button type="button" class="btn sm" data-mact="add">${t("addMember")}</button></div>` : ""}
+      </div>`;
     // 预算（仅供参考）
     const bCur = plan.budget_currency || "SGD";
     const bSuffix = plan.budget_per_person === false ? t("groupShort") : t("perPersonShort");
@@ -1272,6 +1297,7 @@
         </div>
         ${plan.description ? `<div class="pre" style="margin-top:12px">${linkify(plan.description)}</div>` : ""}
       </div>
+      ${members ? membersCard() : ""}
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
@@ -1295,6 +1321,37 @@
     const vb = $("#visa-btn");
     if (vb) vb.onclick = () => showVisa(plan, perm.can_manage);
     if (view === "map" && $("#route-map")) drawRouteMap();
+    const mcard = $("#members");
+    if (mcard) {
+      const scrollToMembers = () => reload({}).then(() => document.getElementById("members")?.scrollIntoView({ block: "center" }));
+      // 管理的人：可以加的人（还没在团里的）
+      const pick = $("#member-pick");
+      if (pick) sb.rpc("admin_list_users").then(({ data }) => {
+        const inTeam = new Set(members.map((m) => m.user_id));
+        const rest = (data || []).filter((u) => !inTeam.has(u.id)).sort((a, b) => (a.display_name || "").localeCompare(b.display_name || ""));
+        pick.innerHTML = `<option value="">${esc(t("pickMember"))}</option>` + rest.map((u) => `<option value="${u.id}">${esc(u.display_name || u.email)}</option>`).join("");
+      });
+      mcard.onclick = async (e) => {
+        const b = e.target.closest("[data-mact]");
+        if (!b) return;
+        const act = b.dataset.mact;
+        try {
+          if (act === "join") { await q(sb.from("plan_members").insert({ plan_id: id, user_id: me.id })); toast(t("joinedToast")); }
+          else if (act === "leave") {
+            if (!confirm(t("confirmLeave"))) return;
+            await q(sb.from("plan_members").delete().eq("plan_id", id).eq("user_id", me.id)); toast(t("leftToast"));
+          } else if (act === "add") {
+            const uid = pick.value;
+            if (!uid) return toast(t("pickMember"), true);
+            await q(sb.from("plan_members").insert({ plan_id: id, user_id: uid })); toast(t("memberAdded"));
+          } else if (act === "remove") {
+            if (!confirm(t("confirmRemoveMember"))) return;
+            await q(sb.from("plan_members").delete().eq("plan_id", id).eq("user_id", b.dataset.uid)); toast(t("memberRemoved"));
+          }
+          scrollToMembers();
+        } catch (err) { fail(err); }
+      };
+    }
     async function drawRouteMap() {
       let L;
       try { L = await loadLeaflet(); } catch (e) { $("#route-map").innerHTML = `<p class="muted">${t("mapLoadFail")}</p>`; return; }
