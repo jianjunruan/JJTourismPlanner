@@ -386,6 +386,14 @@
     } catch (e) { /* 小图传不上没关系，会用原图 */ }
     return { path: realPath, blob };
   }
+  // 行程段的图片网址（最多 5 张）；旧资料只有封面网址时就用封面
+  const IMG_MAX = 5;
+  const segImages = (s) => {
+    const list = (Array.isArray(s.image_urls) ? s.image_urls : []).map(safeHttpsUrl).filter(Boolean);
+    if (list.length) return list.slice(0, IMG_MAX);
+    const c = safeHttpsUrl(s.cover_url);
+    return c ? [c] : [];
+  };
   // Wikimedia 的图片用较小的尺寸（960px 足够显示封面）
   const lighterImage = (u) => (/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u) ? u.replace(/\/(\d{4,})px-/, (m, w) => (Number(w) > 960 ? "/960px-" : m)) : u);
   const newId = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -717,9 +725,10 @@
     const upcoming = plans.filter((x) => !x.end_date || x.end_date >= today);
     const past = plans.filter((x) => x.end_date && x.end_date < today);
     const noAccess = p.pending && plans.length === 0;
-    const bgUrls = (await signWithThumbs(plans.map((x) => x.bg_path).filter(Boolean))).small;
+    const bgUrls = (await signWithThumbs(plans.filter((x) => !safeHttpsUrl(x.bg_url)).map((x) => x.bg_path).filter(Boolean))).small;
+    const bgOf = (x) => (safeHttpsUrl(x.bg_url) ? lighterImage(safeHttpsUrl(x.bg_url)) : bgUrls[x.bg_path] || "");
     const card = (x) => `
-      <a class="card plan-card${bgUrls[x.bg_path] ? " has-bg" : ""}" href="#/plan/${x.id}"${bgUrls[x.bg_path] ? ` style="--plan-bg:${esc(cssUrl(bgUrls[x.bg_path]))}"` : ""}>
+      <a class="card plan-card${bgOf(x) ? " has-bg" : ""}" href="#/plan/${x.id}"${bgOf(x) ? ` style="--plan-bg:${esc(cssUrl(bgOf(x)))}"` : ""}>
         <h3>${esc(x.title)}</h3>
         <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${routeText(x) ? " · " + esc(routeText(x)) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
@@ -782,12 +791,10 @@
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
           <label>🖼️ ${t("planBg")}</label>
-          <div class="bg-edit">
+          <input id="bg-url" type="text" inputmode="url" maxlength="500" value="${esc(plan.bg_url || "")}" placeholder="https://…">
+          <div class="bg-edit" style="margin-top:8px">
             <div class="bg-prev" id="bg-prev"><span class="muted small">${t("noBg")}</span></div>
-            <div class="row">
-              <label class="btn sm">${t("uploadBg")}<input type="file" accept="image/*" hidden id="bg-file"></label>
-              <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
-            </div>
+            <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
           </div>
           <div class="muted small">${t("planBgHint")}</div>
           <label for="visa">🛂 ${t("visaTitle")}</label>
@@ -880,34 +887,22 @@
 
     JJDatePicker.enhance(main);
     paintMain();
-    // 背景图：选了就先上传，保存计划时才写进去；没用上的图片保存后删掉
+    // 背景图：只填网址。以前上传的背景图（bg_path）在没填网址时照旧显示，换成网址或移除时删掉旧文件
     const startBg = plan.bg_path || "";
-    let bgPath = startBg, bgBusy = false;
-    const uploadedBg = [], bgLocal = {};
+    let bgPath = startBg;
     const paintBg = async () => {
       const box = $("#bg-prev");
-      let url = bgPath ? bgLocal[bgPath] : "";
-      if (bgPath && !url) url = (await signWithThumbs([bgPath])).small[bgPath] || "";
+      const typed = $("#bg-url").value.trim();
+      let url = safeHttpsUrl(typed) ? lighterImage(typed) : "";
+      if (!url && !typed && bgPath) url = (await signWithThumbs([bgPath])).small[bgPath] || "";
       box.classList.toggle("has-bg", !!url);
       box.style.setProperty("--plan-bg", url ? cssUrl(url) : "none");
-      box.innerHTML = bgBusy ? `<span class="small">${t("photoUploading")}</span>` : url ? "" : `<span class="muted small">${t("noBg")}</span>`;
-      $("#bg-remove").classList.toggle("hidden", !bgPath);
+      box.innerHTML = url ? "" : `<span class="muted small">${typed ? t("coverBad") : t("noBg")}</span>`;
+      $("#bg-remove").classList.toggle("hidden", !typed && !bgPath);
     };
     paintBg();
-    $("#bg-remove").onclick = () => { bgPath = ""; paintBg(); };
-    $("#bg-file").onchange = async (e) => {
-      const file = e.target.files[0];
-      e.target.value = "";
-      if (!file) return;
-      bgBusy = true; paintBg();
-      try {
-        const { path, blob } = await uploadImage(`${planId}/bg-${newId()}.jpg`, file, 960);
-        uploadedBg.push(path);
-        bgLocal[path] = URL.createObjectURL(blob);
-        bgPath = path;
-      } catch (err) { fail(err); }
-      finally { bgBusy = false; paintBg(); }
-    };
+    $("#bg-url").addEventListener("input", paintBg);
+    $("#bg-remove").onclick = () => { $("#bg-url").value = ""; bgPath = ""; paintBg(); };
     // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
     $("#sd").addEventListener("change", () => {
       if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
@@ -948,10 +943,12 @@
       if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
       if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
       if (acard || (id && "arrival_card_url" in plan)) row.arrival_card_url = acard;
-      if (bgBusy) return toast(t("photoWait"), true);
-      if (bgPath || startBg || (id && "bg_path" in plan)) row.bg_path = bgPath;
-      if (!id && bgPath) row.id = planId;
-      const cleanBg = () => removePhotos([startBg, ...uploadedBg].filter((x) => x && x !== bgPath));
+      const bgUrl = $("#bg-url").value.trim();
+      if (bgUrl && !safeHttpsUrl(bgUrl)) return toast(t("coverBad"), true);
+      if (bgUrl) bgPath = "";                       // 改用网址后，旧的上传图片不再需要
+      if (bgUrl || (id && "bg_url" in plan)) row.bg_url = bgUrl;
+      if (startBg && bgPath !== startBg) row.bg_path = bgPath;
+      const cleanBg = () => { if (startBg && bgPath !== startBg) removePhotos([startBg]); };
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
@@ -1006,7 +1003,7 @@
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
     const { full: photoUrls, small: photoSmall } = await signWithThumbs([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
-    const planBg = plan.bg_path ? photoSmall[plan.bg_path] : "";
+    const planBg = safeHttpsUrl(plan.bg_url) ? lighterImage(safeHttpsUrl(plan.bg_url)) : plan.bg_path ? photoSmall[plan.bg_path] : "";
 
     // 按日期分组
     const days = [];
@@ -1071,15 +1068,15 @@
     const segHtml = (s) => {
       const cs = bySeg[s.id] || [];
       const time = s.start_time ? `${fmtTime(s.start_time)}${s.end_time ? "–" + fmtTime(s.end_time) : ""}` : "";
-      const cover = lighterImage(safeHttpsUrl(s.cover_url));
-      const src = safeUrl(s.cover_source);
+      // 图片网址：全部用封面的样子显示，多张可以左右滑
+      const imgs = segImages(s).map(lighterImage);
       return `
       <div class="card seg" id="seg-${s.id}" data-sid="${s.id}">
-        ${cover ? `<figure class="seg-cover">
-          <button type="button" class="seg-cover-btn" data-photo="${esc(cover)}" aria-label="${esc(t("coverOf", { title: s.title }))}">
-            <img src="${esc(cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>
-          ${s.cover_credit || src ? `<figcaption>📷 ${src ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(s.cover_credit || t("coverSource"))}</a>` : esc(s.cover_credit)}</figcaption>` : ""}
-        </figure>` : ""}
+        ${imgs.length ? `<div class="seg-covers${imgs.length > 1 ? " multi" : ""}">${imgs.map((u, i) => `<figure class="seg-cover">
+          <button type="button" class="seg-cover-btn" data-photo="${esc(u)}" aria-label="${esc(t("photoN", { title: s.title, n: i + 1 }))}">
+            <img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>
+          ${imgs.length > 1 ? `<span class="cover-count">${i + 1} / ${imgs.length}</span>` : ""}
+        </figure>`).join("")}</div>` : ""}
         <div class="spread">
           <div>
             <h3>${time ? `<span class="seg-time">${esc(time)}</span>` : ""}${esc(s.title)}</h3>
@@ -1209,18 +1206,10 @@
           <textarea name="details" maxlength="5000" rows="4">${esc(v.details)}</textarea>
           ${perm.can_manage ? `<label>💰 ${t("segBudget", { c: bCur, b: plan.budget_per_person === false ? t("wholeGroup") : t("perPerson") })}</label>
           <input name="budget" type="text" inputmode="decimal" maxlength="16" value="${hasAmt(v.budget) ? esc(String(Number(v.budget))) : ""}" placeholder="${esc(t("segBudgetPh"))}">` : ""}
-          <label>${t("photos")}</label>
-          <div class="photo-edit"></div>
-          <div class="muted small">${t("photosHint")}</div>
-          <details class="cover-edit" ${v.cover_url ? "open" : ""}><summary>🖼️ ${t("coverTitle")}</summary>
-            <label>${t("coverUrl")}</label>
-            <input name="cover_url" type="text" inputmode="url" maxlength="500" value="${esc(v.cover_url || "")}" placeholder="https://…">
-            <label>${t("coverCredit")}</label>
-            <input name="cover_credit" type="text" maxlength="200" value="${esc(v.cover_credit || "")}" placeholder="${esc(t("coverCreditPh"))}">
-            <label>${t("coverSourceLabel")}</label>
-            <input name="cover_source" type="text" inputmode="url" maxlength="500" value="${esc(v.cover_source || "")}" placeholder="https://…">
-            <div class="muted small">${t("coverHint")}</div>
-          </details>
+          <label>🖼️ ${t("imageUrls")}</label>
+          <textarea name="image_urls" rows="3" maxlength="2600" placeholder="https://…&#10;https://…">${esc(segImages(v).join("\n"))}</textarea>
+          <div class="muted small">${t("imageUrlsHint")}</div>
+          <div class="photo-edit${(v.photos || []).length ? "" : " hidden"}"></div>
           <div class="row" style="margin-top:12px">
             <button class="btn primary" type="submit">${t("save")}</button>
             <button class="btn" type="button" data-cancel>${t("cancel")}</button>
@@ -1251,8 +1240,7 @@
           <div class="photo-tile">${localUrl[p] ? `<img src="${esc(localUrl[p])}" alt="">` : ""}
             <button type="button" class="photo-x" data-rm-photo="${i}" aria-label="${esc(t("removePhoto"))}">×</button></div>`).join("")
           + (uploading ? `<div class="photo-tile busy">${t("photoUploading")}</div>` : "")
-          + (photos.length + uploading < PHOTO_MAX ? `<label class="photo-tile add">＋ ${t("addPhotos")}
-              <input type="file" accept="image/*" multiple hidden data-photo-file></label>` : "");
+          + "";   // 现在只用图片网址，不再上传；以前上传的图片还可以在这里移除
       };
       paintPhotos();
       $(".photo-edit", box).addEventListener("click", (e) => {
@@ -1302,11 +1290,15 @@
           if (Number.isNaN(b)) return toast(t("budgetBad"), true);
           if (b !== null || (s && "budget" in s)) row.budget = b;
         }
-        const cu = f.cover_url.value.trim(), cc = f.cover_credit.value.trim(), cs = f.cover_source.value.trim();
-        if (cu && !safeHttpsUrl(cu)) return toast(t("coverBad"), true);
-        if (cs && !safeUrl(cs)) return toast(t("coverBad"), true);
-        // 数据库还没加这几栏、也没填时不发
-        if (cu || cc || cs || (s && "cover_url" in s)) Object.assign(row, { cover_url: cu, cover_credit: cc, cover_source: cs });
+        const urls = f.image_urls.value.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+        if (urls.some((u) => !safeHttpsUrl(u) || u.length > 500)) return toast(t("coverBad"), true);
+        if (urls.length > IMG_MAX) return toast(t("imageUrlsTooMany", { n: IMG_MAX }), true);
+        // 第一张也存成封面网址（旧版本网页也看得到）；数据库还没加图片网址这一栏时只存封面
+        if (urls.length || (s && ("image_urls" in s || "cover_url" in s))) {
+          if (!s || "image_urls" in s || urls.length > 1) row.image_urls = urls;
+          row.cover_url = urls[0] || "";
+          if (s && s.cover_url !== row.cover_url) Object.assign(row, { cover_credit: "", cover_source: "" });
+        }
         const mt = f.meet_time.value || null, mp = f.meet_point.value.trim();
         if (mt || mp || (s && "meet_point" in s)) Object.assign(row, { meet_time: mt, meet_point: mp });
         const tn = f.tt_note.value.trim();

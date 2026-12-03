@@ -169,6 +169,10 @@ alter table public.segments add constraint segments_map_provider check (map_prov
 alter table public.segments add column if not exists photos text[] not null default '{}';
 -- 计划背景图：存在 segment-photos 桶里「<计划 id>/bg-<文件名>」，在计划列表和计划页显示
 alter table public.plans add column if not exists bg_path text not null default '';
+-- 计划背景图网址（https 开头）；有网址时优先用网址
+alter table public.plans add column if not exists bg_url text not null default '';
+alter table public.plans drop constraint if exists plans_bg_url_ok;
+alter table public.plans add constraint plans_bg_url_ok check (bg_url = '' or (bg_url ~ '^https://[^\s<>"]+$' and char_length(bg_url) <= 500));
 alter table public.plans drop constraint if exists plans_bg_path_ok;
 alter table public.plans add constraint plans_bg_path_ok check (
   bg_path = '' or (bg_path ~ '^[0-9a-f-]{36}/bg-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(bg_path, '/', 1) = id::text));
@@ -189,6 +193,16 @@ alter table public.segments add constraint segments_meet_point_length check (cha
 alter table public.segments add column if not exists tt_note text not null default '';
 alter table public.segments drop constraint if exists segments_tt_note_length;
 alter table public.segments add constraint segments_tt_note_length check (char_length(tt_note) <= 120);
+-- 行程段图片网址（最多 5 张，https 开头），全部用封面的样子显示；第一张同时存进 cover_url
+alter table public.segments add column if not exists image_urls text[] not null default '{}';
+create or replace function public.image_urls_ok(a text[])
+returns boolean language sql immutable set search_path = '' as $$
+  select cardinality(a) <= 5
+     and coalesce((select bool_and(x ~ '^https://[^\s<>"]+$' and char_length(x) <= 500) from unnest(a) x), true);
+$$;
+grant execute on function public.image_urls_ok(text[]) to authenticated;
+alter table public.segments drop constraint if exists segments_image_urls_ok;
+alter table public.segments add constraint segments_image_urls_ok check (public.image_urls_ok(image_urls));
 alter table public.segments drop constraint if exists segments_cover_ok;
 alter table public.segments add constraint segments_cover_ok check (
   (cover_url = '' or (cover_url ~ '^https://[^\s<>"]+$' and char_length(cover_url) <= 500))
