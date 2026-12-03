@@ -419,3 +419,7 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 /* 计划卡片上的跟团 */
 .card-join-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .plan-card.has-bg .card-join-row .small { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+
+/* 退出这个团：红色实心，比较显眼 */
+.btn.leave-btn { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+.btn.leave-btn:hover { filter: brightness(1.1); background: var(--danger); }

@@ -1191,7 +1191,7 @@
       <div class="card members-card" id="members">
         <div class="spread">
           <h2 style="margin:0">👥 ${t("membersTitle", { n: members.length })}</h2>
-          ${iJoined ? `<button type="button" class="btn sm" data-mact="leave">${t("leavePlan")}</button>`
+          ${iJoined ? `<button type="button" class="btn sm leave-btn" data-mact="leave">🚪 ${t("leavePlan")}</button>`
             : `<button type="button" class="btn sm primary" data-mact="join">➕ ${t("joinPlan")}</button>`}
         </div>
         ${members.length ? `<div class="member-list">${members.map((m) => {
