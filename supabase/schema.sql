@@ -146,6 +146,17 @@ create table if not exists public.plan_leaders (
 );
 create index if not exists plan_leaders_user_idx on public.plan_leaders (user_id);
 
+-- 跟团成员：看得到计划的人可以自己加入 / 退出；管理员 / 管理可以手动加人、移除。
+-- 被手动加进来的人就算原本看不到这个计划，也会看得到。
+create table if not exists public.plan_members (
+  plan_id uuid not null references public.plans (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  joined_at timestamptz not null default now(),
+  added_by uuid references public.profiles (id) on delete set null default auth.uid(),
+  primary key (plan_id, user_id)
+);
+create index if not exists plan_members_user_idx on public.plan_members (user_id);
+
 -- 行程段：某一天的一段安排。
 create table if not exists public.segments (
   id uuid primary key default gen_random_uuid(),
@@ -295,6 +306,8 @@ declare
 begin
   if uid is null then return false; end if;
   if public.can_manage_plans() or public.is_plan_leader(p) then return true; end if;
+  -- 跟团成员一定看得到
+  if exists (select 1 from public.plan_members m where m.plan_id = p and m.user_id = uid) then return true; end if;
   -- 单个用户的设置优先
   select a.effect into user_effect from public.plan_access a where a.plan_id = p and a.user_id = uid;
   if user_effect is not null then return user_effect = 'allow'; end if;
@@ -568,6 +581,7 @@ alter table public.user_groups enable row level security;
 alter table public.plans enable row level security;
 alter table public.plan_access enable row level security;
 alter table public.plan_leaders enable row level security;
+alter table public.plan_members enable row level security;
 alter table public.segments enable row level security;
 alter table public.comments enable row level security;
 
@@ -609,6 +623,16 @@ drop policy if exists plan_access_all on public.plan_access;
 create policy plan_access_all on public.plan_access for all to authenticated
   using (public.can_manage_plans()) with check (public.can_manage_plans());
 
+-- plan_members：看得到计划的人能看到团里有谁；自己可以加入（要先看得到计划）/ 退出；管理员 / 管理可以加、删任何人。
+drop policy if exists plan_members_select on public.plan_members;
+create policy plan_members_select on public.plan_members for select to authenticated using (public.can_view_plan(plan_id));
+drop policy if exists plan_members_insert on public.plan_members;
+create policy plan_members_insert on public.plan_members for insert to authenticated
+  with check ((user_id = auth.uid() and public.can_view_plan(plan_id)) or public.can_manage_plans());
+drop policy if exists plan_members_delete on public.plan_members;
+create policy plan_members_delete on public.plan_members for delete to authenticated
+  using (user_id = auth.uid() or public.can_manage_plans());
+
 -- plan_leaders：看得到计划的人能看到谁是领队；只有管理员/管理能改。
 drop policy if exists plan_leaders_select on public.plan_leaders;
 create policy plan_leaders_select on public.plan_leaders for select to authenticated using (public.can_view_plan(plan_id));
@@ -646,11 +670,12 @@ create policy comments_delete on public.comments for delete to authenticated
 -- 没登录的访客（anon）什么都碰不到；登录用户（authenticated）再受上面的 RLS 限制。
 
 revoke all on public.profiles, public.groups, public.user_groups, public.plans, public.plan_access,
-  public.plan_leaders, public.segments, public.comments from anon, authenticated;
+  public.plan_leaders, public.plan_members, public.segments, public.comments from anon, authenticated;
 grant select on public.profiles to authenticated;
 grant update (display_name, bio, interests) on public.profiles to authenticated;   -- 只能改自己的资料，不能把自己设成管理员
 grant select, insert, update, delete on public.groups, public.user_groups, public.plans, public.plan_access,
   public.plan_leaders, public.segments, public.comments to authenticated;
+grant select, insert, delete on public.plan_members to authenticated;
 
 revoke execute on all functions in schema public from public, anon;
 grant execute on function
