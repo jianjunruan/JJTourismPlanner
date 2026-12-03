@@ -415,3 +415,7 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 .member-add { display: flex; gap: 8px; margin-top: 12px; }
 .member-add select { flex: 1; }
 .badge.joined { font-size: .72rem; vertical-align: middle; }
+
+/* 计划卡片上的跟团 */
+.card-join-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.plan-card.has-bg .card-join-row .small { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
