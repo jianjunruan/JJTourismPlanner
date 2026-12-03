@@ -173,6 +173,13 @@ alter table public.plans add column if not exists bg_path text not null default 
 alter table public.plans add column if not exists bg_url text not null default '';
 alter table public.plans drop constraint if exists plans_bg_url_ok;
 alter table public.plans add constraint plans_bg_url_ok check (bg_url = '' or (bg_url ~ '^https://[^\s<>"]+$' and char_length(bg_url) <= 500));
+-- 行程路线图：网址（https）或上传到 segment-photos 桶的「<计划 id>/route-…」
+alter table public.plans add column if not exists route_map_url text not null default '';
+alter table public.plans add column if not exists route_map_path text not null default '';
+alter table public.plans drop constraint if exists plans_route_map_ok;
+alter table public.plans add constraint plans_route_map_ok check (
+  (route_map_url = '' or (route_map_url ~ '^https://[^\s<>"]+$' and char_length(route_map_url) <= 500))
+  and (route_map_path = '' or (route_map_path ~ '^[0-9a-f-]{36}/route-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(route_map_path, '/', 1) = id::text)));
 alter table public.plans drop constraint if exists plans_bg_path_ok;
 alter table public.plans add constraint plans_bg_path_ok check (
   bg_path = '' or (bg_path ~ '^[0-9a-f-]{36}/bg-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(bg_path, '/', 1) = id::text));
@@ -203,6 +210,12 @@ $$;
 grant execute on function public.image_urls_ok(text[]) to authenticated;
 alter table public.segments drop constraint if exists segments_image_urls_ok;
 alter table public.segments add constraint segments_image_urls_ok check (public.image_urls_ok(image_urls));
+-- 行程段坐标（行程图的地图上显示位置）
+alter table public.segments add column if not exists lat double precision;
+alter table public.segments add column if not exists lng double precision;
+alter table public.segments drop constraint if exists segments_coord_ok;
+alter table public.segments add constraint segments_coord_ok check (
+  (lat is null and lng is null) or (lat is not null and lng is not null and lat between -90 and 90 and lng between -180 and 180));
 alter table public.segments drop constraint if exists segments_cover_ok;
 alter table public.segments add constraint segments_cover_ok check (
   (cover_url = '' or (cover_url ~ '^https://[^\s<>"]+$' and char_length(cover_url) <= 500))

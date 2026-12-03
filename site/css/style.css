@@ -381,3 +381,19 @@ dialog.info-dialog::backdrop { background: rgb(0 0 0 / .45); }
 .seg-covers.multi .seg-cover { flex: 0 0 100%; scroll-snap-align: start; }
 .cover-count { position: absolute; right: 8px; bottom: 8px; padding: 1px 8px; border-radius: 99px; font-size: .75rem;
   background: rgb(0 0 0 / .55); color: #fff; pointer-events: none; }
+
+/* 行程图 */
+.route-card h3 { margin: 16px 0 8px; }
+.route-img-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.route-img-btn img { display: block; width: 100%; max-height: 520px; object-fit: contain; border-radius: 10px; background: var(--bg); }
+.route-days { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.route-days .chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); cursor: pointer; font: inherit; font-size: .85rem; }
+.route-days .chip.on { border-color: var(--accent); background: var(--brand-soft); font-weight: 600; }
+.route-days .gdot { margin-right: 2px; }
+.route-map { height: 440px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); z-index: 0; }
+@media (max-width: 600px) { .route-map { height: 360px; } }
+.route-pin span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .35); }
+.route-stops ol { margin: 10px 0; padding-left: 22px; line-height: 1.8; }
+.coord-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }

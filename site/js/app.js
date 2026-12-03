@@ -145,7 +145,30 @@
     return a;
   };
   const VIEW_KEY = "jj-tour-view";  // 计划页：详细 / 时间表
-  const getView = () => { try { return localStorage.getItem(VIEW_KEY) === "timetable" ? "timetable" : "detail"; } catch (e) { return "detail"; } };
+  const getView = () => { try { const v = localStorage.getItem(VIEW_KEY); return v === "timetable" || v === "map" ? v : "detail"; } catch (e) { return "detail"; } };
+  // 地图（Leaflet，放在 vendor/ 里），只有打开「行程图」时才加载
+  let leafletP = null;
+  const loadLeaflet = () => leafletP || (leafletP = new Promise((res, rej) => {
+    const v = encodeURIComponent((window.JJ_CONFIG && JJ_CONFIG.version) || "");
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = `vendor/leaflet/leaflet.css?v=${v}`;
+    document.head.appendChild(css);
+    const js = document.createElement("script");
+    js.src = `vendor/leaflet/leaflet.js?v=${v}`;
+    js.onload = () => res(window.L);
+    js.onerror = () => { leafletP = null; rej(new Error("map")); };
+    document.head.appendChild(js);
+  }));
+  const hasCoord = (s) => !!s && s.lat !== null && s.lat !== undefined && s.lat !== "" && s.lng !== null && s.lng !== undefined && s.lng !== ""
+    && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng));
+  // 用 OpenStreetMap 的免费查询把地点名称换成坐标（每次点按钮查一次）
+  async function geocode(q) {
+    const u = "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=" + (I18N.lang === "en" ? "en" : "zh") + "&q=" + encodeURIComponent(q);
+    const r = await fetch(u, { headers: { Accept: "application/json" } });
+    if (!r.ok) throw new Error(t("geoFail"));
+    const d = await r.json();
+    return d && d[0] ? { lat: Number(d[0].lat), lng: Number(d[0].lon), name: d[0].display_name } : null;
+  }
   const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 读写不了也没关系 */ } };
   const MAP_KEY = "jj-tour-map";   // 新行程段默认用上次选的地图
   const ORIGIN_KEY = "jj-tour-origin"; // 新建计划时，出发地点默认填上次用的
@@ -797,6 +820,16 @@
             <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
           </div>
           <div class="muted small">${t("planBgHint")}</div>
+          <label>🗺️ ${t("routeImage")}</label>
+          <input id="route-url" type="text" inputmode="url" maxlength="500" value="${esc(plan.route_map_url || "")}" placeholder="https://…">
+          <div class="bg-edit" style="margin-top:8px">
+            <div class="bg-prev" id="route-prev"><span class="muted small">${t("noRouteImage")}</span></div>
+            <div class="row">
+              <label class="btn sm">${t("uploadRouteImage")}<input type="file" accept="image/*" hidden id="route-file"></label>
+              <button type="button" class="btn sm danger hidden" id="route-remove">${t("removeBg")}</button>
+            </div>
+          </div>
+          <div class="muted small">${t("routeImageHint")}</div>
           <label for="visa">🛂 ${t("visaTitle")}</label>
           <textarea id="visa" maxlength="5000" rows="6" placeholder="${esc(t("visaPh"))}">${esc(plan.visa_info || "")}</textarea>
           <div class="muted small">${t("visaHint")}</div>
@@ -903,6 +936,37 @@
     paintBg();
     $("#bg-url").addEventListener("input", paintBg);
     $("#bg-remove").onclick = () => { $("#bg-url").value = ""; bgPath = ""; paintBg(); };
+    // 行程路线图：可以贴网址，也可以上传（上传的存在不公开的存储里）
+    const startRoute = plan.route_map_path || "";
+    let routePath = startRoute, routeBusy = false;
+    const uploadedRoute = [], routeLocal = {};
+    const paintRoute = async () => {
+      const box = $("#route-prev");
+      const typed = $("#route-url").value.trim();
+      let url = safeHttpsUrl(typed) ? typed : "";
+      if (!url && !typed && routePath) url = routeLocal[routePath] || (await signWithThumbs([routePath])).small[routePath] || "";
+      box.classList.toggle("has-bg", !!url);
+      box.style.setProperty("--plan-bg", url ? cssUrl(url) : "none");
+      box.innerHTML = routeBusy ? `<span class="small">${t("photoUploading")}</span>` : url ? "" : `<span class="muted small">${typed ? t("coverBad") : t("noRouteImage")}</span>`;
+      $("#route-remove").classList.toggle("hidden", !typed && !routePath);
+    };
+    paintRoute();
+    $("#route-url").addEventListener("input", paintRoute);
+    $("#route-remove").onclick = () => { $("#route-url").value = ""; routePath = ""; paintRoute(); };
+    $("#route-file").onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      routeBusy = true; paintRoute();
+      try {
+        const { path, blob } = await uploadImage(`${planId}/route-${newId()}.jpg`, file, 960);
+        uploadedRoute.push(path);
+        routeLocal[path] = URL.createObjectURL(blob);
+        routePath = path;
+        $("#route-url").value = "";
+      } catch (err) { fail(err); }
+      finally { routeBusy = false; paintRoute(); }
+    };
     // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
     $("#sd").addEventListener("change", () => {
       if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
@@ -948,7 +1012,17 @@
       if (bgUrl) bgPath = "";                       // 改用网址后，旧的上传图片不再需要
       if (bgUrl || (id && "bg_url" in plan)) row.bg_url = bgUrl;
       if (startBg && bgPath !== startBg) row.bg_path = bgPath;
-      const cleanBg = () => { if (startBg && bgPath !== startBg) removePhotos([startBg]); };
+      if (routeBusy) return toast(t("photoWait"), true);
+      const routeUrl = $("#route-url").value.trim();
+      if (routeUrl && !safeHttpsUrl(routeUrl)) return toast(t("coverBad"), true);
+      if (routeUrl) routePath = "";
+      if (routeUrl || (id && "route_map_url" in plan)) row.route_map_url = routeUrl;
+      if (routePath || startRoute) row.route_map_path = routePath;
+      if (!id && routePath) row.id = planId;
+      const cleanBg = () => {
+        if (startBg && bgPath !== startBg) removePhotos([startBg]);
+        removePhotos([startRoute, ...uploadedRoute].filter((x) => x && x !== routePath));
+      };
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
@@ -972,7 +1046,7 @@
         // 先记下这个计划所有行程段的图片，计划删掉后一起删
         const segs = await q(sb.from("segments").select("*").eq("plan_id", id)).catch(() => []);
         await q(sb.from("plans").delete().eq("id", id));
-        removePhotos([...(plan.bg_path ? [plan.bg_path] : []), ...segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : []))]);
+        removePhotos([...(plan.bg_path ? [plan.bg_path] : []), ...(plan.route_map_path ? [plan.route_map_path] : []), ...segs.flatMap((x) => (Array.isArray(x.photos) ? x.photos : []))]);
         toast(t("deleted"));
         go("#/");
       } catch (e) { fail(e); }
@@ -1002,7 +1076,7 @@
       : [];
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
-    const { full: photoUrls, small: photoSmall } = await signWithThumbs([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
+    const { full: photoUrls, small: photoSmall } = await signWithThumbs([...(plan.bg_path ? [plan.bg_path] : []), ...(plan.route_map_path ? [plan.route_map_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
     const planBg = safeHttpsUrl(plan.bg_url) ? lighterImage(safeHttpsUrl(plan.bg_url)) : plan.bg_path ? photoSmall[plan.bg_path] : "";
 
     // 按日期分组
@@ -1031,6 +1105,25 @@
       const c = dayColors[i % dayColors.length];
       const bg = darkMode() ? "#13233a" : "#ffffff";
       return `--day:${c};--day-text:${readable(c, bg, darkMode() ? "#ffffff" : "#000000")};--day-soft:${mix(c, bg, darkMode() ? 0.78 : 0.9)}`;
+    };
+    // 行程图：自己的路线图（网址或上传）+ 真实地图（每天一种颜色，按时间连线）
+    const routeImg = safeHttpsUrl(plan.route_map_url) ? safeHttpsUrl(plan.route_map_url) : plan.route_map_path ? (photoUrls[plan.route_map_path] || "") : "";
+    const dayLabel = (d) => (d.key ? (dayIndex(plan.start_date, d.key) > 0 ? t("dayN", { n: dayIndex(plan.start_date, d.key) }) : fmtDate(d.key, false)) : t("datesTbd"));
+    const mapViewHtml = () => {
+      const withCoord = segments.filter(hasCoord).length;
+      return `<div class="card route-card">
+        ${routeImg ? `<h3 style="margin-top:0">🗺️ ${t("routeImage")}</h3>
+          <button type="button" class="route-img-btn" data-photo="${esc(routeImg)}" aria-label="${esc(t("routeImage"))}">
+            <img src="${esc(routeImg)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>` : ""}
+        <h3${routeImg ? "" : ' style="margin-top:0"'}>📍 ${t("routeMap")}</h3>
+        ${withCoord ? `<div class="route-days">
+          <button type="button" class="chip on" data-rday="all">${t("allDays")}</button>
+          ${days.map((d, i) => (d.items.some(hasCoord) ? `<button type="button" class="chip" data-rday="${i}" style="${dayStyle(i)}"><span class="gdot" style="background:var(--day)"></span>${esc(dayLabel(d))}</button>` : "")).join("")}
+        </div>
+        <div id="route-map" class="route-map"></div>
+        <div id="route-stops" class="route-stops"></div>` : `<p class="muted">${t("noCoords")}</p>`}
+        <p class="muted small">${t("routeHint")}</p>
+      </div>`;
     };
     // 预算（仅供参考）
     const bCur = plan.budget_currency || "SGD";
@@ -1151,8 +1244,9 @@
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
       ${segments.length ? `<div class="view-switch" role="tablist" aria-label="${esc(t("viewMode"))}">
         <button type="button" role="tab" data-view="detail" aria-selected="${view === "detail"}">📋 ${t("viewDetail")}</button>
-        <button type="button" role="tab" data-view="timetable" aria-selected="${view === "timetable"}">🕒 ${t("viewTimetable")}</button></div>` : ""}
-      ${view === "timetable"
+        <button type="button" role="tab" data-view="timetable" aria-selected="${view === "timetable"}">🕒 ${t("viewTimetable")}</button>
+        <button type="button" role="tab" data-view="map" aria-selected="${view === "map"}">🗺️ ${t("viewMap")}</button></div>` : ""}
+      ${view === "map" ? mapViewHtml() : view === "timetable"
         ? `<div class="card timetable">${days.map((d, i) => `<section class="tt-day" style="${dayStyle(i)}">${dayHead(d.key, d.items)}${d.items.map(ttRow).join("")}</section>`).join("")}</div>`
         : days.map((d, i) => `<section class="day" style="${dayStyle(i)}">${dayHead(d.key, d.items)}${d.items.map(segHtml).join("")}</section>`).join("")}`;
 
@@ -1167,6 +1261,51 @@
     }
     const vb = $("#visa-btn");
     if (vb) vb.onclick = () => showVisa(plan, perm.can_manage);
+    if (view === "map" && $("#route-map")) drawRouteMap();
+    async function drawRouteMap() {
+      let L;
+      try { L = await loadLeaflet(); } catch (e) { $("#route-map").innerHTML = `<p class="muted">${t("mapLoadFail")}</p>`; return; }
+      const box = $("#route-map");
+      if (!box || box.dataset.ready) return;
+      box.dataset.ready = "1";
+      const map = L.map(box, { scrollWheelZoom: false });
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      }).addTo(map);
+      const layers = days.map((d, i) => {
+        const pts = d.items.filter(hasCoord);
+        const color = dayColors[i % dayColors.length];
+        const g = L.layerGroup();
+        pts.forEach((s, k) => {
+          const icon = L.divIcon({ className: "route-pin", html: `<span style="background:${color}">${k + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+          L.marker([Number(s.lat), Number(s.lng)], { icon, title: s.title })
+            .bindPopup(`<b>${esc(dayLabel(d))} · ${esc(s.start_time ? fmtTime(s.start_time) + " " : "")}${esc(s.title)}</b>${s.location ? `<br>${esc(s.location)}` : ""}`).addTo(g);
+        });
+        if (pts.length > 1) L.polyline(pts.map((s) => [Number(s.lat), Number(s.lng)]), { color, weight: 4, opacity: 0.75, dashArray: "6 8" }).addTo(g);
+        return { g, pts, i };
+      });
+      const show = (which) => {
+        layers.forEach((x) => map.removeLayer(x.g));
+        const sel = which === "all" ? layers : layers.filter((x) => String(x.i) === String(which));
+        sel.forEach((x) => x.g.addTo(map));
+        const all = sel.flatMap((x) => x.pts.map((s) => [Number(s.lat), Number(s.lng)]));
+        if (all.length === 1) map.setView(all[0], 13); else if (all.length) map.fitBounds(all, { padding: [30, 30] });
+        // 选了某一天：按时间列出地点，并给一个谷歌地图路线链接
+        const stops = $("#route-stops");
+        if (which === "all" || !sel[0]) { stops.innerHTML = ""; return; }
+        const x = sel[0];
+        const ll = (s) => `${Number(s.lat)},${Number(s.lng)}`;
+        const gm = x.pts.length > 1 ? `https://www.google.com/maps/dir/?api=1&origin=${ll(x.pts[0])}&destination=${ll(x.pts[x.pts.length - 1])}${x.pts.length > 2 ? "&waypoints=" + x.pts.slice(1, -1).slice(0, 8).map(ll).join("%7C") : ""}&travelmode=driving` : "";
+        stops.innerHTML = `<ol>${x.pts.map((s) => `<li>${s.start_time ? `<b>${esc(fmtTime(s.start_time))}</b> ` : ""}${esc(s.title)}</li>`).join("")}</ol>
+          ${gm ? `<a class="btn sm" href="${esc(gm)}" target="_blank" rel="noopener">🧭 ${t("openRouteGoogle")}</a>` : ""}`;
+      };
+      show("all");
+      $$("[data-rday]").forEach((b) => { b.onclick = () => {
+        $$("[data-rday]").forEach((x) => x.classList.toggle("on", x === b));
+        show(b.dataset.rday);
+      }; });
+      setTimeout(() => map.invalidateSize(), 50);
+    }
 
     // 行程段表单（新建或修改）
     const segForm = (s, mount) => {
@@ -1190,6 +1329,12 @@
           <input name="title" type="text" maxlength="120" required value="${esc(v.title)}" placeholder="${esc(t("segTitlePh"))}">
           <label>${t("location")}</label>
           <input name="location" type="text" maxlength="200" value="${esc(v.location)}" placeholder="${esc(t("locationPh"))}">
+          <div class="coord-row">
+            <input name="lat" type="text" inputmode="decimal" maxlength="12" value="${hasCoord(v) ? esc(String(Number(v.lat))) : ""}" placeholder="${esc(t("lat"))}" aria-label="${esc(t("lat"))}">
+            <input name="lng" type="text" inputmode="decimal" maxlength="12" value="${hasCoord(v) ? esc(String(Number(v.lng))) : ""}" placeholder="${esc(t("lng"))}" aria-label="${esc(t("lng"))}">
+            <button type="button" class="btn sm" data-geocode>📍 ${t("geocode")}</button>
+          </div>
+          <div class="muted small">${t("coordHint")}</div>
           <div class="map-choice" role="radiogroup" aria-label="${esc(t("mapChoice"))}">
             <span class="muted small">${t("mapChoice")}</span>
             <label class="inline"><input type="radio" name="map_provider" value="google" ${(v.map_provider || lastMap()) !== "amap" ? "checked" : ""}> ${t("mapGoogle")}</label>
@@ -1243,6 +1388,19 @@
           + "";   // 现在只用图片网址，不再上传；以前上传的图片还可以在这里移除
       };
       paintPhotos();
+      // 自动定位：按「地点」查坐标
+      $("[data-geocode]", box).onclick = async (e) => {
+        const q = $("input[name=location]", box).value.trim() || $("input[name=title]", box).value.trim();
+        if (!q) return toast(t("geoNeedPlace"), true);
+        const b = e.currentTarget; busy(b, true);
+        try {
+          const r = await geocode(q);
+          if (!r) return toast(t("geoNotFound"), true);
+          $("input[name=lat]", box).value = r.lat.toFixed(6);
+          $("input[name=lng]", box).value = r.lng.toFixed(6);
+          toast(t("geoFound", { name: r.name.split(",").slice(0, 3).join(",") }));
+        } catch (err) { toast(t("geoFail"), true); } finally { busy(b, false); }
+      };
       $(".photo-edit", box).addEventListener("click", (e) => {
         const x = e.target.closest("[data-rm-photo]");
         if (x) { photos.splice(Number(x.dataset.rmPhoto), 1); paintPhotos(); }
@@ -1301,6 +1459,9 @@
         }
         const mt = f.meet_time.value || null, mp = f.meet_point.value.trim();
         if (mt || mp || (s && "meet_point" in s)) Object.assign(row, { meet_time: mt, meet_point: mp });
+        const la = f.lat.value.trim(), lo = f.lng.value.trim();
+        if ((la || lo) && !(la !== "" && lo !== "" && Math.abs(Number(la)) <= 90 && Math.abs(Number(lo)) <= 180)) return toast(t("coordBad"), true);
+        if (la || lo || (s && "lat" in s)) Object.assign(row, { lat: la ? Number(la) : null, lng: lo ? Number(lo) : null });
         const tn = f.tt_note.value.trim();
         if (tn || (s && "tt_note" in s)) row.tt_note = tn;
         if (uploading) return toast(t("photoWait"), true);
