@@ -752,7 +752,8 @@
     const bgOf = (x) => (safeHttpsUrl(x.bg_url) ? lighterImage(safeHttpsUrl(x.bg_url)) : bgUrls[x.bg_path] || "");
     // 我加入了哪些团（数据库还没加这张表时当作没有）
     // 跟团：每个计划有几个人、我加入了哪些（数据库还没加这张表时 memberRows = null）
-    const memberRows = await sb.from("plan_members").select("plan_id, user_id").then((r) => (r.error ? null : r.data || []), () => null);
+    const memberRows = await sb.from("plan_members").select("plan_id, user_id")
+      .then((r) => { if (r.error) console.warn("plan_members:", r.error); return r.error ? null : r.data || []; }, () => null);
     const joined = new Set((memberRows || []).filter((m) => m.user_id === me.id).map((m) => m.plan_id));
     const memberCount = {};
     for (const m of memberRows || []) memberCount[m.plan_id] = (memberCount[m.plan_id] || 0) + 1;
@@ -775,7 +776,6 @@
         ${p.can_manage_plans ? `<a class="btn primary" href="#/new">${t("newPlan")}</a>` : ""}
       </div>
       ${noAccess ? `<div class="notice" style="margin-top:14px">${t("pendingNotice")}</div>` : ""}
-      ${!memberRows && p.can_manage_plans ? `<div class="notice" style="margin-top:14px">${t("membersNeedSchema")}</div>` : ""}
       ${plans.length === 0 && !noAccess ? `<p class="muted" style="margin-top:14px">${t("noPlans")}</p>` : ""}
       ${upcoming.length ? `<h2>${t("upcoming")}</h2><div class="plan-list">${upcoming.map(card).join("")}</div>` : ""}
       ${past.length ? `<h2>${t("past")}</h2><div class="plan-list">${past.map(card).join("")}</div>` : ""}`;
@@ -1122,7 +1122,7 @@
     ]);
     // 跟团成员（数据库还没加这张表时 members = null，整个区块不显示）
     const members = await sb.from("plan_members").select("user_id, joined_at, profile:profiles(display_name)").eq("plan_id", id).order("joined_at")
-      .then((r) => (r.error ? null : r.data || []), () => null);
+      .then((r) => { if (r.error) console.warn("plan_members:", r.error); return r.error ? null : r.data || []; }, () => null);
     const iJoined = !!members && members.some((m) => m.user_id === me.id);
     const segIds = segments.map((s) => s.id);
     const comments = segIds.length
@@ -1318,7 +1318,7 @@
         </div>
         ${plan.description ? `<div class="pre" style="margin-top:12px">${linkify(plan.description)}</div>` : ""}
       </div>
-      ${members ? membersCard() : perm.can_manage ? `<div class="notice">${t("membersNeedSchema")}</div>` : ""}
+      ${members ? membersCard() : ""}
       ${optsCard}
       ${perm.can_edit ? `<div class="row"><button class="btn primary" id="add-seg">＋ ${t("addSegment")}</button></div><div id="seg-form-top"></div>` : ""}
       ${segments.length === 0 ? `<p class="muted">${t("noSegments")}${perm.can_edit ? t("noSegmentsHint") : ""}</p>` : ""}
