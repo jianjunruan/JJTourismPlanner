@@ -783,3 +783,6 @@ insert into public.profiles (id, display_name)
 select u.id, left(coalesce(nullif(btrim(u.raw_user_meta_data->>'display_name'), ''), split_part(u.email, '@', 1), ''), 60)
 from auth.users u
 on conflict (id) do nothing;
+
+-- 让网站（Supabase 的 Data API）马上认得新加的表和栏位，不用等它自己刷新。
+notify pgrst, 'reload schema';
