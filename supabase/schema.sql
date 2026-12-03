@@ -169,6 +169,10 @@ alter table public.segments add constraint segments_map_provider check (map_prov
 alter table public.segments add column if not exists photos text[] not null default '{}';
 -- 计划背景图：存在 segment-photos 桶里「<计划 id>/bg-<文件名>」，在计划列表和计划页显示
 alter table public.plans add column if not exists bg_path text not null default '';
+-- 计划背景图网址（https 开头）；有网址时优先用网址
+alter table public.plans add column if not exists bg_url text not null default '';
+alter table public.plans drop constraint if exists plans_bg_url_ok;
+alter table public.plans add constraint plans_bg_url_ok check (bg_url = '' or (bg_url ~ '^https://[^\s<>"]+$' and char_length(bg_url) <= 500));
 alter table public.plans drop constraint if exists plans_bg_path_ok;
 alter table public.plans add constraint plans_bg_path_ok check (
   bg_path = '' or (bg_path ~ '^[0-9a-f-]{36}/bg-[A-Za-z0-9_-]{1,80}\.(jpg|png|webp)$' and split_part(bg_path, '/', 1) = id::text));

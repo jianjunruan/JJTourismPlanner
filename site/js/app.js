@@ -725,9 +725,10 @@
     const upcoming = plans.filter((x) => !x.end_date || x.end_date >= today);
     const past = plans.filter((x) => x.end_date && x.end_date < today);
     const noAccess = p.pending && plans.length === 0;
-    const bgUrls = (await signWithThumbs(plans.map((x) => x.bg_path).filter(Boolean))).small;
+    const bgUrls = (await signWithThumbs(plans.filter((x) => !safeHttpsUrl(x.bg_url)).map((x) => x.bg_path).filter(Boolean))).small;
+    const bgOf = (x) => (safeHttpsUrl(x.bg_url) ? lighterImage(safeHttpsUrl(x.bg_url)) : bgUrls[x.bg_path] || "");
     const card = (x) => `
-      <a class="card plan-card${bgUrls[x.bg_path] ? " has-bg" : ""}" href="#/plan/${x.id}"${bgUrls[x.bg_path] ? ` style="--plan-bg:${esc(cssUrl(bgUrls[x.bg_path]))}"` : ""}>
+      <a class="card plan-card${bgOf(x) ? " has-bg" : ""}" href="#/plan/${x.id}"${bgOf(x) ? ` style="--plan-bg:${esc(cssUrl(bgOf(x)))}"` : ""}>
         <h3>${esc(x.title)}</h3>
         <div class="muted small">${!x.start_date && dateOptions(x).length ? esc(t("nOptions", { n: dateOptions(x).length })) : esc(fmtRange(x.start_date, x.end_date))}${routeText(x) ? " · " + esc(routeText(x)) : ""}</div>
         ${x.description ? `<p class="small" style="margin:.5rem 0 0">${esc(x.description.slice(0, 90))}${x.description.length > 90 ? "…" : ""}</p>` : ""}
@@ -790,12 +791,10 @@
           <label for="desc">${t("planDesc")}</label>
           <textarea id="desc" maxlength="5000" rows="5">${esc(plan.description)}</textarea>
           <label>🖼️ ${t("planBg")}</label>
-          <div class="bg-edit">
+          <input id="bg-url" type="text" inputmode="url" maxlength="500" value="${esc(plan.bg_url || "")}" placeholder="https://…">
+          <div class="bg-edit" style="margin-top:8px">
             <div class="bg-prev" id="bg-prev"><span class="muted small">${t("noBg")}</span></div>
-            <div class="row">
-              <label class="btn sm">${t("uploadBg")}<input type="file" accept="image/*" hidden id="bg-file"></label>
-              <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
-            </div>
+            <button type="button" class="btn sm danger hidden" id="bg-remove">${t("removeBg")}</button>
           </div>
           <div class="muted small">${t("planBgHint")}</div>
           <label for="visa">🛂 ${t("visaTitle")}</label>
@@ -888,34 +887,22 @@
 
     JJDatePicker.enhance(main);
     paintMain();
-    // 背景图：选了就先上传，保存计划时才写进去；没用上的图片保存后删掉
+    // 背景图：只填网址。以前上传的背景图（bg_path）在没填网址时照旧显示，换成网址或移除时删掉旧文件
     const startBg = plan.bg_path || "";
-    let bgPath = startBg, bgBusy = false;
-    const uploadedBg = [], bgLocal = {};
+    let bgPath = startBg;
     const paintBg = async () => {
       const box = $("#bg-prev");
-      let url = bgPath ? bgLocal[bgPath] : "";
-      if (bgPath && !url) url = (await signWithThumbs([bgPath])).small[bgPath] || "";
+      const typed = $("#bg-url").value.trim();
+      let url = safeHttpsUrl(typed) ? lighterImage(typed) : "";
+      if (!url && !typed && bgPath) url = (await signWithThumbs([bgPath])).small[bgPath] || "";
       box.classList.toggle("has-bg", !!url);
       box.style.setProperty("--plan-bg", url ? cssUrl(url) : "none");
-      box.innerHTML = bgBusy ? `<span class="small">${t("photoUploading")}</span>` : url ? "" : `<span class="muted small">${t("noBg")}</span>`;
-      $("#bg-remove").classList.toggle("hidden", !bgPath);
+      box.innerHTML = url ? "" : `<span class="muted small">${typed ? t("coverBad") : t("noBg")}</span>`;
+      $("#bg-remove").classList.toggle("hidden", !typed && !bgPath);
     };
     paintBg();
-    $("#bg-remove").onclick = () => { bgPath = ""; paintBg(); };
-    $("#bg-file").onchange = async (e) => {
-      const file = e.target.files[0];
-      e.target.value = "";
-      if (!file) return;
-      bgBusy = true; paintBg();
-      try {
-        const { path, blob } = await uploadImage(`${planId}/bg-${newId()}.jpg`, file, 960);
-        uploadedBg.push(path);
-        bgLocal[path] = URL.createObjectURL(blob);
-        bgPath = path;
-      } catch (err) { fail(err); }
-      finally { bgBusy = false; paintBg(); }
-    };
+    $("#bg-url").addEventListener("input", paintBg);
+    $("#bg-remove").onclick = () => { $("#bg-url").value = ""; bgPath = ""; paintBg(); };
     // 出发日期改到返回日期之后时，把返回日期清掉，免得留下不合理的日期
     $("#sd").addEventListener("change", () => {
       if ($("#ed").value && $("#sd").value && $("#ed").value < $("#sd").value) { $("#ed").value = ""; JJDatePicker.refresh($("#ed")); }
@@ -956,10 +943,12 @@
       if (acard && !/^https?:\/\//i.test(acard)) acard = "https://" + acard;
       if (acard && !/^https?:\/\/[^\s<>"]+$/i.test(acard)) return toast(t("arrivalCardBad"), true);
       if (acard || (id && "arrival_card_url" in plan)) row.arrival_card_url = acard;
-      if (bgBusy) return toast(t("photoWait"), true);
-      if (bgPath || startBg || (id && "bg_path" in plan)) row.bg_path = bgPath;
-      if (!id && bgPath) row.id = planId;
-      const cleanBg = () => removePhotos([startBg, ...uploadedBg].filter((x) => x && x !== bgPath));
+      const bgUrl = $("#bg-url").value.trim();
+      if (bgUrl && !safeHttpsUrl(bgUrl)) return toast(t("coverBad"), true);
+      if (bgUrl) bgPath = "";                       // 改用网址后，旧的上传图片不再需要
+      if (bgUrl || (id && "bg_url" in plan)) row.bg_url = bgUrl;
+      if (startBg && bgPath !== startBg) row.bg_path = bgPath;
+      const cleanBg = () => { if (startBg && bgPath !== startBg) removePhotos([startBg]); };
       const btn = $("button[type=submit]", ev.target);
       busy(btn, true);
       try {
@@ -1014,7 +1003,7 @@
     const bySeg = {};
     for (const c of comments) (bySeg[c.segment_id] ||= []).push(c);
     const { full: photoUrls, small: photoSmall } = await signWithThumbs([...(plan.bg_path ? [plan.bg_path] : []), ...segments.flatMap((s) => (Array.isArray(s.photos) ? s.photos : []))]);
-    const planBg = plan.bg_path ? photoSmall[plan.bg_path] : "";
+    const planBg = safeHttpsUrl(plan.bg_url) ? lighterImage(safeHttpsUrl(plan.bg_url)) : plan.bg_path ? photoSmall[plan.bg_path] : "";
 
     // 按日期分组
     const days = [];
