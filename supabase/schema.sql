@@ -743,9 +743,25 @@ create policy "Plan editors can delete segment photos" on storage.objects
   using (bucket_id = 'segment-photos' and public.photo_plan_id(name) is not null and public.can_edit_plan(public.photo_plan_id(name)));
 grant execute on function public.photo_plan_id(text), public.segment_photos_ok(text[], uuid) to authenticated;
 
--- 给 .github/workflows/keep-supabase-awake.yml 用：不读任何数据，只让数据库动一下，免费项目就不会因闲置被暂停。
+-- 给 .github/workflows/keep-supabase-awake.yml 用：每天在一张只有一行的表里写下当前时间，让数据库真的有读写，
+-- 免费项目就不会因为闲置被暂停（只跑 select true 的话，Supabase 不一定算作有活动）。
+-- 这张表只有这一行、没有任何个人资料；网站用户不能直接读写，只能通过 ping() 更新时间。
+create table if not exists public.keepalive (
+  id int primary key default 1 check (id = 1),
+  pinged_at timestamptz not null default now(),
+  pings bigint not null default 0
+);
+alter table public.keepalive enable row level security;
+revoke all on public.keepalive from anon, authenticated;
 create or replace function public.ping()
-returns boolean language sql stable set search_path = '' as $$ select true; $$;
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+begin
+  insert into public.keepalive (id, pinged_at, pings) values (1, now(), 1)
+  on conflict (id) do update set pinged_at = now(), pings = public.keepalive.pings + 1;
+  return true;
+end;
+$$;
+revoke all on function public.ping() from public;
 grant execute on function public.ping() to anon, authenticated;
 
 -- ─────────────────────────── 初始分组 ───────────────────────────
