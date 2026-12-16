@@ -1,10 +1,11 @@
-# Supabase 免费项目大约一周没有活动就会暂停。这里每 3 天调用一次 ping()（不读任何数据）。
+# Supabase 免费项目大约一周没有活动就会暂停。这里每天调用一次 ping()：在 keepalive 表里写下当前时间
+# （只有一行，没有个人资料），让数据库真的有读写。
 # 网址和 key 直接从 site/js/config.js 里读（publishable key 本来就是公开的）。还没填的时候就跳过。
 name: Keep Supabase awake
 
 on:
   schedule:
-    - cron: "23 4 */3 * *"   # 每 3 天 04:23 UTC
+    - cron: "23 4 * * *"     # 每天 04:23 UTC（GitHub 排程常会晚几个小时，所以每天跑比较保险）
   workflow_dispatch:          # 也可以在 Actions 页面手动运行
 
 jobs:
